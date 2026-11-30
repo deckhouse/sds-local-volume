@@ -4,10 +4,9 @@
   helm_lib_csi_controller_manifests and helm_lib_csi_node_manifests create no
   Service, and a DaemonSet has to be scraped per pod anyway.
 
-  Both scrape the kube-rbac-proxy of their pod over TLS behind an authorization
-  check, so the scrape carries the Prometheus token; the certificate is the
-  proxy's own, hence insecureSkipVerify. The driver keeps its endpoint on
-  127.0.0.1.
+  Both scrape the driver over TLS, and the driver authorizes every scrape with a
+  TokenReview and a SubjectAccessReview, so the scrape carries the Prometheus
+  token; the certificate is self-signed, hence insecureSkipVerify.
 */ -}}
 ---
 apiVersion: monitoring.coreos.com/v1

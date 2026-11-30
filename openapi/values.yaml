@@ -13,10 +13,9 @@ properties:
         type: integer
         default: 8080
         description: |
-          The port the CSI controller serves its operation metrics on. The driver binds
-          it on 127.0.0.1 and the kube-rbac-proxy of the same pod publishes the same
-          number on the pod address -- two different sockets. Reaching it requires
-          "get" on deployments/prometheus-metrics for csi-controller. What is on it is
+          The port the CSI controller serves its operation metrics on, over HTTPS. The
+          driver checks every scrape itself: reaching it requires "get" on
+          deployments/prometheus-metrics for csi-controller. What is on it is
           sds_local_volume_csi_operations_total and
           sds_local_volume_csi_operation_duration_seconds.
 

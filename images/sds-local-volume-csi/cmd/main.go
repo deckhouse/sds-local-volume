@@ -19,16 +19,19 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 
 	metricsstorage "github.com/deckhouse/deckhouse/pkg/metrics-storage"
+	"github.com/go-logr/logr"
 	v1 "k8s.io/api/core/v1"
 	sv1 "k8s.io/api/storage/v1"
 	extv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apiruntime "k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
@@ -39,6 +42,7 @@ import (
 	"github.com/deckhouse/sds-local-volume/images/sds-local-volume-csi/config"
 	"github.com/deckhouse/sds-local-volume/images/sds-local-volume-csi/driver"
 	"github.com/deckhouse/sds-local-volume/images/sds-local-volume-csi/pkg/kubutils"
+	"github.com/deckhouse/sds-local-volume/images/sds-local-volume-csi/pkg/metricsauth"
 	snc "github.com/deckhouse/sds-node-configurator/api/v1alpha1"
 )
 
@@ -125,14 +129,38 @@ func main() {
 		log.Error("unable to register the metrics", logger.Err(err))
 		os.Exit(1)
 	}
-	go func() {
-		metricsMux := http.NewServeMux()
-		metricsMux.Handle("/metrics", metricStorage.Handler())
-		if err := http.ListenAndServe(cfgParams.MetricsBindAddress, metricsMux); err != nil {
-			log.Error("unable to serve the metrics", logger.Err(err))
+	metricsTarget, err := metricsauth.TargetFromEnv()
+	if err != nil {
+		log.Error("unable to read the metrics authorization settings", logger.Err(err))
+		os.Exit(1)
+	}
+	if metricsTarget.Enabled() {
+		clientset, err := kubernetes.NewForConfig(kConfig)
+		if err != nil {
+			log.Error("unable to create the client of the metrics authorization", logger.Err(err))
+			os.Exit(1)
 		}
-	}()
-	log.Info("metrics registered", "address", cfgParams.MetricsBindAddress+"/metrics")
+		metricsServer, err := metricsauth.NewServer(cfgParams.MetricsBindAddress, clientset, metricsTarget,
+			metricStorage.Handler(), slog.New(logr.ToSlogHandler(log.GetLogger())))
+		if err != nil {
+			log.Error("unable to set up the metrics server", logger.Err(err))
+			os.Exit(1)
+		}
+		go func() {
+			if err := metricsServer.Start(ctx); err != nil {
+				log.Error("unable to serve the metrics", logger.Err(err))
+			}
+		}()
+	} else {
+		go func() {
+			metricsMux := http.NewServeMux()
+			metricsMux.Handle(metricsauth.MetricsPath, metricStorage.Handler())
+			if err := http.ListenAndServe(cfgParams.MetricsBindAddress, metricsMux); err != nil {
+				log.Error("unable to serve the metrics", logger.Err(err))
+			}
+		}()
+	}
+	log.Info("metrics registered", "address", cfgParams.MetricsBindAddress+metricsauth.MetricsPath, "authorized", metricsTarget.Enabled())
 
 	drv, err := driver.NewDriver(cfgParams.CsiAddress, cfgParams.DriverName, cfgParams.Address, &cfgParams.NodeName, log, csiMetrics, cl)
 	if err != nil {

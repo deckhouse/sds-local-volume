@@ -37,14 +37,14 @@ roleRef:
 
 ---
 {{- /*
-  Both CSI pods -- the controller Deployment and the node DaemonSet -- carry a
-  kube-rbac-proxy in front of their metrics port, and both run under the "csi"
-  ServiceAccount. The proxy answers every scrape by asking the API server who the
-  caller is (TokenReview) and whether they hold get on the prometheus-metrics
-  subresource (SubjectAccessReview). Both verbs live in d8:rbac-proxy, and
-  helm_lib_csi_controller_rbac does not grant them. Without this binding the proxy
-  fails closed with 401 while the pods stay Ready, so the only symptom is up == 0
-  on both CSI jobs and a TargetDown that never clears.
+  The driver in both CSI pods -- the controller Deployment and the node DaemonSet --
+  authorizes the scrapes of its metrics port itself, and both run under the "csi"
+  ServiceAccount. It answers every scrape by asking the API server who the caller
+  is (TokenReview) and whether they hold get on the prometheus-metrics subresource
+  (SubjectAccessReview). Both verbs live in d8:rbac-proxy, and
+  helm_lib_csi_controller_rbac does not grant them. Without this binding every
+  scrape is refused while the pods stay Ready, so the only symptom is up == 0 on
+  both CSI jobs and a TargetDown that never clears.
 
   One binding for both workloads, because one ServiceAccount serves both.
 */ -}}
