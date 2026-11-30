@@ -1,0 +1,16 @@
+date: "2026-11-30"
+
+summary: "В подах `csi-controller` и `csi-node` больше нет контейнера `kube-rbac-proxy`, а контейнер `webhooks` больше не теряет внутренние сообщения controller-runtime и клиента Kubernetes."
+
+highlights:
+  - "CSI-драйвер сам отдаёт метрики по HTTPS и проверяет каждый запрос Prometheus так же, как это делал `kube-rbac-proxy`, поэтому в каждой реплике `csi-controller` и в каждом поде `csi-node` на один контейнер меньше; порт, PodMonitor'ы и права Prometheus не меняются."
+  - "Сообщения controller-runtime и клиента Kubernetes в контейнере `webhooks`, например предупреждения API, пишутся в его лог в том же формате, что и остальные его сообщения."
+
+improvements:
+  - "В подах `csi-controller` и `csi-node` больше нет контейнера `kube-rbac-proxy`: CSI-драйвер сам отдаёт метрики по HTTPS и проверяет каждый запрос Prometheus через TokenReview и SubjectAccessReview на тот же подресурс `prometheus-metrics`. Это экономит по контейнеру на каждую реплику `csi-controller` и на каждый узел. Порт, PodMonitor'ы и права Prometheus не меняются."
+
+fixes:
+  - "Контейнер `webhooks` больше не отбрасывает внутренние сообщения controller-runtime и клиента Kubernetes, например предупреждения API, а пишет их в свой лог в том же формате, что и остальные его сообщения."
+
+upgrade_notes:
+  - "Поды `csi-controller` и `csi-node` при обновлении перезапустятся: из их шаблона пропадает контейнер `kube-rbac-proxy`."
