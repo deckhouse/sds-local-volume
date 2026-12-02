@@ -7,7 +7,7 @@ require (
 	github.com/deckhouse/sds-local-volume/api v0.0.0-20260817195343-682df4d51ffd
 	github.com/deckhouse/sds-local-volume/lib/go/common v0.0.0-20260817195343-682df4d51ffd
 	github.com/deckhouse/sds-node-configurator/api v0.0.0-20261105063529-cfd9d4738615
-	github.com/container-storage-interface/spec v1.11.0
+	github.com/container-storage-interface/spec v1.14.0
 	github.com/deckhouse/deckhouse/pkg/kube-rbac-auth v0.1.0
 	github.com/deckhouse/deckhouse/pkg/metrics-storage v0.3.0
 	github.com/go-logr/logr v1.4.4
@@ -23,7 +23,7 @@ require (
 	k8s.io/apimachinery v0.35.10
 	k8s.io/client-go v0.35.10
 	k8s.io/mount-utils v0.36.3
-	k8s.io/utils v0.0.0-20260210185600-b8788abfbbc2
+	k8s.io/utils v0.0.0-20261023123148-ca04ba58ecab
 	sigs.k8s.io/controller-runtime v0.23.3
 )
 
