@@ -3,7 +3,7 @@ module github.com/deckhouse/sds-local-volume/hooks/go
 go 1.27.4
 
 require (
-	github.com/deckhouse/sds-common-lib v0.26.0
+	github.com/deckhouse/sds-common-lib v0.27.0
 	github.com/deckhouse/module-sdk v0.13.1
 	github.com/kubernetes-csi/external-snapshotter/client/v8 v8.4.0
 	github.com/stretchr/testify v1.12.1

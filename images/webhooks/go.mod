@@ -3,7 +3,7 @@ module github.com/deckhouse/sds-local-volume/images/webhooks
 go 1.27.4
 
 require (
-	github.com/deckhouse/sds-common-lib v0.26.0
+	github.com/deckhouse/sds-common-lib v0.27.0
 	github.com/deckhouse/sds-local-volume/api v0.0.0-20260817195343-682df4d51ffd
 	github.com/deckhouse/sds-node-configurator/api v0.0.0-20261105063529-cfd9d4738615
 	github.com/slok/kubewebhook/v2 v2.7.0
@@ -12,7 +12,7 @@ require (
 	k8s.io/apiextensions-apiserver v0.37.3
 	k8s.io/apimachinery v0.37.3
 	k8s.io/client-go v0.37.3
-	k8s.io/utils v0.0.0-20261023123148-ca04ba58ecab
+	k8s.io/utils v0.0.0-20261203222508-229abab9d2c4
 	sigs.k8s.io/controller-runtime v0.25.3
 )
 
