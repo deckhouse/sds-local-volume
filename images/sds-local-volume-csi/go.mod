@@ -1,6 +1,6 @@
 module github.com/deckhouse/sds-local-volume/images/sds-local-volume-csi
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/deckhouse/sds-common-lib v0.28.0

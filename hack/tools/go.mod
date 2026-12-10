@@ -20,7 +20,7 @@
 // refuses to load a package declaring a newer `go` directive.
 module sds-local-volume-codegen-tools
 
-go 1.27.4
+go 1.27.5
 
 tool (
 	github.com/deckhouse/deckhouse/pkg/crd-enricher/cmd/crd-enricher
