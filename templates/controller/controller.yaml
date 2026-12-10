@@ -87,12 +87,9 @@ webhooks:
     sideEffects: None
     timeoutSeconds: 5
 
-{{- /* ValidatingWebhookConfiguration for StorageClasses */ -}}
-{{- $scWebhookConfig := dict
-  "name" "sc-validation"
-  "webhookName" "sc-validation"
-  "valuesKey" "sdsLocalVolume"
-  "path" "/sc-validate"
-  "rules" (list (dict "apiGroups" (list "storage.k8s.io") "apiVersions" (list "v1") "operations" (list "*") "resources" (list "storageclasses") "scope" "Cluster"))
+{{- $storageClassGuard := dict
+  "provisioners" (list "local.csi.storage.deckhouse.io")
+  "classKind" "LocalStorageClass"
+  "message" "Direct modifications to the StorageClass (other than annotations) with the provisioner {provisioner} are not allowed. Please use LocalStorageClass for such operations."
 }}
-{{ include "helm_lib_module_validating_webhook_configuration" (list . $scWebhookConfig) }}
+{{ include "helm_lib_storage_class_guard_policy" (list . $storageClassGuard) }}

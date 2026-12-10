@@ -6,7 +6,8 @@ descriptions:
   en: "Manages local block storage based on LVM."
   ru: "Управляет локальным блочным хранилищем на базе LVM."
 requirements:
-  deckhouse: ">= 1.72"
+  kubernetes: ">= 1.30"
+  deckhouse: ">= 1.74"
   modules:
     sds-node-configurator: ">= 0.6.1"
 namespace: d8-sds-local-volume

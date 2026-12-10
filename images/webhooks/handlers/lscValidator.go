@@ -35,6 +35,8 @@ import (
 	snc "github.com/deckhouse/sds-node-configurator/api/v1alpha1"
 )
 
+const localCSIProvisioner = "local.csi.storage.deckhouse.io"
+
 // LSCValidate returns the LocalStorageClass validator, bound to log.
 func LSCValidate(log logger.Logger) kwhvalidating.ValidatorFunc {
 	log = log.Named("lsc-validator")

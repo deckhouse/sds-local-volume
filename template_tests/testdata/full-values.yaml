@@ -1,0 +1,41 @@
+sdsLocalVolume:
+  dataNodes:
+    nodeSelector:
+      kubernetes.io/os: linux
+  internal:
+    customWebhookCert:
+      crt: cert
+      key: key
+      ca: ca
+    controllerMetricsPort: 8080
+    controllerMetricsProxyPort: 8080
+  registry:
+    base: registry.example.com/modules/sds-local-volume
+    dockercfg: e30=
+global:
+  deckhouseVersion: 1.78.0
+  discovery:
+    apiVersions:
+    - admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy
+    d8SpecificNodeCountByRole:
+      master: 1
+      system: 0
+    kubernetesVersion: 1.30.0
+  enabledModules: []
+  internal:
+    modules:
+      kubeRBACProxyCA:
+        cert: ca
+  modules:
+    placement:
+      customTolerationKeys: []
+  modulesImages:
+    digests:
+      common:
+        kubeRbacProxy: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      sdsLocalVolume:
+        controller: sha256:0000000000000000000000000000000000000000000000000000000000000000
+        sdsLocalVolumeCsi: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    registry:
+      base: registry.example.com/deckhouse
+      dockercfg: e30=

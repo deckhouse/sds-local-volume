@@ -20,8 +20,6 @@ import (
 	"fmt"
 	"net/http"
 
-	storagev1 "k8s.io/api/storage/v1"
-
 	"github.com/deckhouse/sds-common-lib/logger"
 	"github.com/deckhouse/sds-common-lib/logger/kwhlogger"
 	slv "github.com/deckhouse/sds-local-volume/api/v1alpha1"
@@ -30,7 +28,6 @@ import (
 
 const (
 	LSCValidatorID = "LSCValidator"
-	SCValidatorID  = "SCValidator"
 	LVGValidatorID = "LVGValidator"
 )
 
@@ -43,17 +40,12 @@ func Handlers(log logger.Logger) (map[string]http.Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("creating the LocalStorageClass validating webhook handler: %w", err)
 	}
-	sc, err := GetValidatingWebhookHandler(SCValidate(log), SCValidatorID, &storagev1.StorageClass{}, kwhLogger)
-	if err != nil {
-		return nil, fmt.Errorf("creating the StorageClass validating webhook handler: %w", err)
-	}
 	lvg, err := GetValidatingWebhookHandler(LVGValidate(log), LVGValidatorID, &snc.LVMVolumeGroup{}, kwhLogger)
 	if err != nil {
 		return nil, fmt.Errorf("creating the LVMVolumeGroup validating webhook handler: %w", err)
 	}
 	return map[string]http.Handler{
 		"/lsc-validate": lsc,
-		"/sc-validate":  sc,
 		"/lvg-validate": lvg,
 	}, nil
 }
