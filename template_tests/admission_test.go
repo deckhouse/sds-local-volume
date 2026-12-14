@@ -63,6 +63,7 @@ func TestStorageClassAdmissionPolicy(t *testing.T) {
 			{Kind: "User", Name: "ordinary-user"},
 			{Kind: "User", Name: "system:serviceaccount:d8-sds-local-volume:controller"},
 			{Kind: "User", Name: "system:serviceaccount:d8-system:deckhouse"},
+			{Kind: "User", Name: "dhctl"},
 		},
 	}, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
@@ -78,6 +79,7 @@ func TestStorageClassAdmissionPolicy(t *testing.T) {
 	user := impersonate(t, env.Config, "ordinary-user")
 	controller := impersonate(t, env.Config, "system:serviceaccount:d8-sds-local-volume:controller")
 	deckhouse := impersonate(t, env.Config, "system:serviceaccount:d8-system:deckhouse")
+	dhctl := impersonate(t, env.Config, "dhctl")
 	foreign := &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: "other-provisioner"}, Provisioner: "example.com/driver"}
 	if _, err := user.StorageV1().StorageClasses().Create(ctx, foreign, metav1.CreateOptions{}); err != nil {
 		t.Fatalf("unrelated provisioner denied: %v", err)
@@ -144,6 +146,16 @@ func TestStorageClassAdmissionPolicy(t *testing.T) {
 	own, err = deckhouse.StorageV1().StorageClasses().Update(ctx, own, metav1.UpdateOptions{})
 	if err != nil {
 		t.Fatalf("Deckhouse exemption denied: %v", err)
+	}
+	// dhctl destroy deletes every StorageClass after it has removed the
+	// webhooks but not the admission policies; Deckhouse's own policies let
+	// the dhctl user through, and this one must as well.
+	destroyed := &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: "destroyed"}, Provisioner: provisioner}
+	if _, err := controller.StorageV1().StorageClasses().Create(ctx, destroyed, metav1.CreateOptions{}); err != nil {
+		t.Fatalf("controller CREATE denied: %v", err)
+	}
+	if err := dhctl.StorageV1().StorageClasses().Delete(ctx, destroyed.Name, metav1.DeleteOptions{}); err != nil {
+		t.Fatalf("dhctl DELETE denied: %v", err)
 	}
 	if err := controller.StorageV1().StorageClasses().Delete(ctx, own.Name, metav1.DeleteOptions{}); err != nil {
 		t.Fatalf("controller DELETE denied: %v", err)

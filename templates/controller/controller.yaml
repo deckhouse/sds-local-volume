@@ -91,5 +91,6 @@ webhooks:
   "provisioners" (list "local.csi.storage.deckhouse.io")
   "classKind" "LocalStorageClass"
   "message" "Direct modifications to the StorageClass (other than annotations) with the provisioner {provisioner} are not allowed. Please use LocalStorageClass for such operations."
+  "additionalUsernames" (list "dhctl")
 }}
 {{ include "helm_lib_storage_class_guard_policy" (list . $storageClassGuard) }}
