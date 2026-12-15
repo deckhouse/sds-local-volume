@@ -425,6 +425,25 @@ func RunEventReconcile(ctx context.Context, cl client.Client, uncachedReader cli
 	}
 
 	log.Debug("resolved the reconcile type", "reconcileType", recType)
+
+	// The finalizers are restored on every pass that is not a deletion, not
+	// only on the passes that the spec diff selects: the module hook removes
+	// them on disable, and a diff-driven reconcile never notices that.
+	if recType != DeleteReconcile && lsc.DeletionTimestamp == nil {
+		if err := ensureFinalizer(ctx, cl, lsc); err != nil {
+			log.Error("unable to add the finalizer to the LocalStorageClass", logger.Err(err), slog.String("localStorageClass", lsc.Name))
+			return true, err
+		}
+		// Before the branch, not after it: the update branch can end in an
+		// error (the StorageClass is in use and cannot be recreated), and a
+		// StorageClass left without its finalizer on every retry could be
+		// deleted directly.
+		if err := ensureStorageClassFinalizer(ctx, cl, scList, lsc); err != nil {
+			log.Error("unable to add the finalizer to the StorageClass", logger.Err(err), slog.String("localStorageClass", lsc.Name))
+			return true, err
+		}
+	}
+
 	switch recType {
 	case CreateReconcile:
 		log.Debug("running the create reconcile", "localStorageClass", lsc.Name)

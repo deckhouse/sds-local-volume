@@ -707,16 +707,68 @@ func createStorageClassIfNotExists(
 // This is the same defect ensureFinalizer was written to replace on the
 // LocalStorageClass side.
 func addFinalizerIfNotExistsForSC(ctx context.Context, cl client.Client, sc *v1.StorageClass) (bool, error) {
-	if slices.Contains(sc.Finalizers, LocalStorageClassFinalizerName) {
+	if sc.DeletionTimestamp != nil || slices.Contains(sc.Finalizers, LocalStorageClassFinalizerName) {
 		return false, nil
 	}
 
-	sc.Finalizers = append(sc.Finalizers, LocalStorageClassFinalizerName)
-	if err := cl.Update(ctx, sc); err != nil {
+	// The write goes through a copy so that sc, which may be an object shared
+	// with the informer cache, is only touched once the server accepted the
+	// change. Update carries the copy's resourceVersion, which makes it an
+	// optimistic-lock write: a stale object ends in a conflict, not in a
+	// silent overwrite.
+	updated := sc.DeepCopy()
+	updated.Finalizers = append(updated.Finalizers, LocalStorageClassFinalizerName)
+	if err := cl.Update(ctx, updated); err != nil {
 		return false, err
 	}
 
+	sc.Finalizers = updated.Finalizers
+	sc.ResourceVersion = updated.ResourceVersion
 	return true, nil
+}
+
+// ensureStorageClassFinalizer restores the controller finalizer on the existing
+// StorageClass of lsc. The finalizer is level-triggered on purpose: the
+// reconcile type is derived from a diff of the spec, so a StorageClass that
+// matches the LocalStorageClass but lost its finalizer (the module hook strips
+// it on disable) would otherwise never get it back, and the in-use deletion
+// guard would stay bypassed.
+//
+// Only a StorageClass of this provisioner that is not terminating is touched.
+// The object is re-read and the write retried on conflict, as in
+// ensureFinalizer. It runs before the reconcile branch is taken, so that a
+// branch that fails still leaves the finalizer in place, and it refreshes the
+// entry of scList the branch will use.
+func ensureStorageClassFinalizer(ctx context.Context, cl client.Client, scList *v1.StorageClassList, lsc *slv.LocalStorageClass) error {
+	if lsc.DeletionTimestamp != nil {
+		return nil
+	}
+
+	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+		sc := &v1.StorageClass{}
+		if err := cl.Get(ctx, client.ObjectKey{Name: lsc.Name}, sc); err != nil {
+			return client.IgnoreNotFound(err)
+		}
+		if sc.Provisioner != LocalStorageClassProvisioner {
+			return nil
+		}
+
+		added, err := addFinalizerIfNotExistsForSC(ctx, cl, sc)
+		if err != nil || !added {
+			return err
+		}
+
+		// The branches that follow work on the copy of the StorageClass in
+		// scList; hand them the revision that carries the finalizer, or their
+		// writes would conflict with the one made here.
+		for i := range scList.Items {
+			if scList.Items[i].Name == sc.Name {
+				scList.Items[i] = *sc
+				break
+			}
+		}
+		return nil
+	})
 }
 
 func configureStorageClass(lsc *slv.LocalStorageClass, effectiveLVGs []slv.LocalStorageClassLVG, ignoredLabelPrefixes []string) (*v1.StorageClass, error) {

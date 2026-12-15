@@ -7,7 +7,8 @@ highlights: []
 # Optional sections — delete rather than leave empty.
 # new_features: []
 # improvements: []
-# fixes: []
+fixes:
+  - "After the module is disabled and enabled again, a LocalStorageClass and its StorageClass get their finalizers back, so deleting a StorageClass that is still in use is blocked again."
 # security: []
 # breaking: []
 # upgrade_notes: []
