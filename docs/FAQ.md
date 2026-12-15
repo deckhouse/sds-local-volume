@@ -192,7 +192,7 @@ Changing the annotation makes the controller recreate the StorageClass, because 
 
 ## Why does the `D8SdsLocalVolumeLocalStorageClassNotReady` alert fire?
 
-The `Ready` condition of a LocalStorageClass has not been `True` for 15 minutes. Read the condition to see which of the two causes applies:
+The `Ready` condition of a LocalStorageClass has not been `True` for 15 minutes. Read the condition to see which of the three causes applies:
 
 ```shell
 d8 k get lsc <lsc-name> -o jsonpath='{.status.conditions[?(@.type=="Ready")]}'
@@ -200,6 +200,7 @@ d8 k get lsc <lsc-name> -o jsonpath='{.status.conditions[?(@.type=="Ready")]}'
 
 - `reason: ReconcileFailed` — the controller could not bring the class to its spec, and the message says why. Fix the spec or the LVMVolumeGroups it refers to; the controller retries on its own.
 - `reason: Deleting` — the class was asked to be deleted, and a finalizer of another controller still holds it. The module has already deleted its StorageClass. Look for the cause on the side of the controller that owns the finalizer rather than removing the finalizer by hand.
+- `reason: InUse` — the class was deleted, or changed in a way that requires recreating its StorageClass, while PersistentVolumes or unbound PersistentVolumeClaims of the class still exist; the message lists them. The controller keeps the StorageClass and checks again every minute. Delete or migrate the listed volumes, or revert the change; the operation completes on its own once nothing uses the class.
 
 If the command prints nothing, the controller has not been able to write the status of the class. The controller log says why:
 

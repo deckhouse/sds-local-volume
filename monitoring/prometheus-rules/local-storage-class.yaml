@@ -19,9 +19,10 @@
         description: |
           The `Ready` condition of the LocalStorageClass `{{ $labels.name }}` has not been `True` for 15 minutes.
 
-          Two states lead here, and the condition says which:
+          Three states lead here, and the condition says which:
           - `reason: ReconcileFailed` — the controller could not bring the class to its spec, and the message says why. Changes to the class are not applied, and new PersistentVolumeClaims of the class may not be provisioned.
           - `reason: Deleting` — the class was asked to be deleted, the module has deleted its StorageClass and removed its own finalizer, and another finalizer still holds the resource.
+          - `reason: InUse` — the class was deleted, or changed in a way that requires recreating its StorageClass, while PersistentVolumes or unbound PersistentVolumeClaims of the class still exist; the message lists them. The StorageClass is kept, and the controller checks again every minute.
 
           If the class has no `Ready` condition at all, the controller has not been able to write its status. The controller log says why.
 
@@ -29,3 +30,4 @@
           1. Read the condition: `d8 k get lsc {{ $labels.name }} -o jsonpath='{.status.conditions[?(@.type=="Ready")]}'`
           2. For `ReconcileFailed`, the message names the cause. Fix the spec or the LVMVolumeGroups it refers to (`d8 k get lvmvolumegroup`); the controller retries on its own. The controller log has the detail: `d8 k -n d8-sds-local-volume logs deploy/controller -c controller --tail=200 | grep {{ $labels.name }}`
           3. For `Deleting`, find who holds the class: `d8 k get lsc {{ $labels.name }} -o jsonpath='{.metadata.finalizers}'`. The finalizer belongs to the controller that put it there; look for the cause on that side rather than removing it by hand.
+          4. For `InUse`, delete or migrate the volumes listed in the message, or revert the change to the class. The operation completes on its own once nothing uses the class.

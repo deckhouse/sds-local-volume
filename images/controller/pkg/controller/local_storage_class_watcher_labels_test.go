@@ -95,7 +95,7 @@ var _ = Describe("local-storage-class-controller label filtering", Ordered, func
 		scList := &v1.StorageClassList{}
 		Expect(cl.List(ctx, scList)).To(Succeed())
 
-		shouldRequeue, err := controller.RunEventReconcile(ctx, cl, log, scList, lsc, defaultIgnoredPrefixes)
+		shouldRequeue, err := controller.RunEventReconcile(ctx, cl, cl, log, scList, lsc, defaultIgnoredPrefixes)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(shouldRequeue).To(BeFalse())
 
@@ -143,7 +143,7 @@ var _ = Describe("local-storage-class-controller label filtering", Ordered, func
 		scList := &v1.StorageClassList{}
 		Expect(cl.List(ctx, scList)).To(Succeed())
 
-		shouldRequeue, err := controller.RunEventReconcile(ctx, cl, log, scList, lsc, defaultIgnoredPrefixes)
+		shouldRequeue, err := controller.RunEventReconcile(ctx, cl, cl, log, scList, lsc, defaultIgnoredPrefixes)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(shouldRequeue).To(BeFalse())
 
@@ -180,7 +180,7 @@ var _ = Describe("local-storage-class-controller label filtering", Ordered, func
 		scList := &v1.StorageClassList{}
 		Expect(cl.List(ctx, scList)).To(Succeed())
 
-		shouldRequeue, err := controller.RunEventReconcile(ctx, cl, log, scList, lsc, defaultIgnoredPrefixes)
+		shouldRequeue, err := controller.RunEventReconcile(ctx, cl, cl, log, scList, lsc, defaultIgnoredPrefixes)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(shouldRequeue).To(BeFalse())
 
@@ -211,7 +211,7 @@ var _ = Describe("local-storage-class-controller label filtering", Ordered, func
 		scList := &v1.StorageClassList{}
 		Expect(cl.List(ctx, scList)).To(Succeed())
 
-		shouldRequeue, err := controller.RunEventReconcile(ctx, cl, log, scList, lsc, defaultIgnoredPrefixes)
+		shouldRequeue, err := controller.RunEventReconcile(ctx, cl, cl, log, scList, lsc, defaultIgnoredPrefixes)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(shouldRequeue).To(BeFalse())
 
@@ -240,7 +240,7 @@ var _ = Describe("local-storage-class-controller label filtering", Ordered, func
 		scList := &v1.StorageClassList{}
 		Expect(cl.List(ctx, scList)).To(Succeed())
 
-		shouldRequeue, err := controller.RunEventReconcile(ctx, cl, log, scList, lsc, defaultIgnoredPrefixes)
+		shouldRequeue, err := controller.RunEventReconcile(ctx, cl, cl, log, scList, lsc, defaultIgnoredPrefixes)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(shouldRequeue).To(BeFalse())
 
@@ -251,7 +251,7 @@ var _ = Describe("local-storage-class-controller label filtering", Ordered, func
 
 		Expect(cl.Delete(ctx, lsc)).To(Succeed())
 		Expect(cl.List(ctx, scList)).To(Succeed())
-		shouldRequeue, err = controller.RunEventReconcile(ctx, cl, log, scList, lsc, defaultIgnoredPrefixes)
+		shouldRequeue, err = controller.RunEventReconcile(ctx, cl, cl, log, scList, lsc, defaultIgnoredPrefixes)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(shouldRequeue).To(BeFalse())
 	})
@@ -276,7 +276,7 @@ var _ = Describe("local-storage-class-controller label filtering", Ordered, func
 		scList := &v1.StorageClassList{}
 		Expect(cl.List(ctx, scList)).To(Succeed())
 
-		shouldRequeue, err := controller.RunEventReconcile(ctx, cl, log, scList, lsc, prefixesWithEmpty)
+		shouldRequeue, err := controller.RunEventReconcile(ctx, cl, cl, log, scList, lsc, prefixesWithEmpty)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(shouldRequeue).To(BeFalse())
 
@@ -288,6 +288,6 @@ var _ = Describe("local-storage-class-controller label filtering", Ordered, func
 
 		Expect(cl.Delete(ctx, lsc)).To(Succeed())
 		Expect(cl.List(ctx, scList)).To(Succeed())
-		_, _ = controller.RunEventReconcile(ctx, cl, log, scList, lsc, prefixesWithEmpty)
+		_, _ = controller.RunEventReconcile(ctx, cl, cl, log, scList, lsc, prefixesWithEmpty)
 	})
 })

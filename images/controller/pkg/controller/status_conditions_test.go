@@ -611,7 +611,7 @@ func TestReconcileLSCDeleteFunc_PublishesDeletingAfterRemovingTheFinalizer(t *te
 	var writes []string
 	cl := newStatusTestClientWithHooks(t, recordWrites(&writes), lsc)
 
-	requeue, err := reconcileLSCDeleteFunc(context.Background(), cl, testLogger(t), &storagev1.StorageClassList{}, lsc)
+	requeue, err := reconcileLSCDeleteFunc(context.Background(), cl, cl, testLogger(t), &storagev1.StorageClassList{}, lsc)
 	if err != nil {
 		t.Fatalf("reconcileLSCDeleteFunc: %v", err)
 	}

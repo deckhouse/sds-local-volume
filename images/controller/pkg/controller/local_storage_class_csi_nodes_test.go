@@ -161,7 +161,7 @@ func (f *csiNodesFixture) reconcile() (*slv.LocalStorageClass, error) {
 	if err := f.cl.List(ctx, scList); err != nil {
 		f.t.Fatalf("listing StorageClasses: %v", err)
 	}
-	_, err := RunEventReconcile(ctx, f.cl, testLogger(f.t), scList, current, nil)
+	_, err := RunEventReconcile(ctx, f.cl, f.cl, testLogger(f.t), scList, current, nil)
 	return readLSC(f.t, f.cl), err
 }
 

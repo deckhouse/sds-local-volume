@@ -55,16 +55,27 @@ const (
 	// variable entirely when nothing is configured, and the two cannot drift apart.
 	LLVOrphanGracePeriodEnvName = "LLV_ORPHAN_GRACE_PERIOD"
 	DefaultLLVOrphanGracePeriod = 30 * time.Second
+
+	// DefaultRequeueInUseInterval is the requeue interval while a
+	// PersistentVolume or an unbound PersistentVolumeClaim is holding back the
+	// deletion or recreation of a StorageClass: nothing but this timer notices
+	// the dependent going away, and the regular RequeueStorageClassInterval
+	// would relist every PersistentVolume and PersistentVolumeClaim in the
+	// cluster, uncached, every few seconds for as long as it stays in use.
+	DefaultRequeueInUseInterval = 60
 )
 
 type Options struct {
 	Loglevel                    logger.Verbosity
 	RequeueStorageClassInterval time.Duration
-	RequeueSecretInterval       time.Duration
-	ConfigSecretName            string
-	ControllerNamespace         string
-	HealthProbeBindAddress      string
-	MetricsBindAddress          string
+	// RequeueInUseInterval is used instead of RequeueStorageClassInterval when
+	// a StorageClass deletion or recreation is held back by an *inuse.Error.
+	RequeueInUseInterval   time.Duration
+	RequeueSecretInterval  time.Duration
+	ConfigSecretName       string
+	ControllerNamespace    string
+	HealthProbeBindAddress string
+	MetricsBindAddress     string
 
 	// LLVSweepInterval and LLVOrphanGracePeriod are whole durations, unlike the
 	// two Requeue* fields above, which are bare numbers the call sites multiply by
@@ -102,6 +113,7 @@ func NewConfig() *Options {
 	}
 
 	opts.RequeueStorageClassInterval = 10
+	opts.RequeueInUseInterval = DefaultRequeueInUseInterval
 	opts.RequeueSecretInterval = 10
 	opts.ConfigSecretName = ConfigSecretName
 

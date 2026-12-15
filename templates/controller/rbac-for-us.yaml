@@ -23,6 +23,13 @@
   dependency: a rule naming a resource whose CRD is absent is inert, whereas the
   controller degrading to "nothing refers to this snapshot" because it may not look
   would be a silent loss of a safety check.
+
+  persistentvolumeclaims is additionally granted list, cluster-wide: before
+  deleting or recreating a managed StorageClass, the controller reads every
+  PersistentVolumeClaim through the manager's uncached API reader (the cache is
+  scoped to the controller namespace) to make sure none of them still names it
+  unbound. persistentvolumes already has list above for the same check on
+  PersistentVolumes, which are cluster-scoped.
 */ -}}
 {{- $rbacConfig := dict
   "controllerMetricsProxyPort" (int .Values.sdsLocalVolume.internal.controllerMetricsProxyPort)
@@ -42,6 +49,7 @@
     (dict "apiGroups" (list "snapshot.storage.k8s.io") "resources" (list "volumesnapshotcontents") "verbs" (list "get" "list" "watch"))
     (dict "apiGroups" (list "storage.k8s.io") "resources" (list "storageclasses") "verbs" (list "create" "delete" "list" "get" "watch" "update"))
     (dict "apiGroups" (list "") "resources" (list "pods" "persistentvolumeclaims" "persistentvolumes") "verbs" (list "get"))
+    (dict "apiGroups" (list "") "resources" (list "persistentvolumeclaims") "verbs" (list "list"))
   )
 }}
 {{ include "helm_lib_module_controller_rbac" (list . $rbacConfig) }}

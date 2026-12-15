@@ -40,6 +40,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/deckhouse/sds-common-lib/conditions"
+	"github.com/deckhouse/sds-common-lib/inuse"
 	"github.com/deckhouse/sds-common-lib/logger"
 	slv "github.com/deckhouse/sds-local-volume/api/v1alpha1"
 	"github.com/deckhouse/sds-local-volume/images/controller/pkg/config"
@@ -96,6 +97,11 @@ func RunLocalStorageClassWatcherController(
 	metrics monitoring.Recorder,
 ) (controller.Controller, error) {
 	cl := mgr.GetClient()
+	// PersistentVolumeClaims are namespaced, and the manager's cache (see
+	// cmd/main.go) is scoped to the controller namespace, so the in-use check
+	// below must bypass it: the API reader talks to the API server directly
+	// and sees every namespace.
+	uncachedReader := mgr.GetAPIReader()
 	log = log.Named(LocalStorageClassCtrlName)
 	recorder := mgr.GetEventRecorder(LocalStorageClassCtrlName)
 
@@ -140,7 +146,7 @@ func RunLocalStorageClassWatcherController(
 				}, nil
 			}
 
-			shouldRequeue, err := RunEventReconcile(ctx, cl, log, scList, lsc, ignoredLabelPrefixes)
+			shouldRequeue, err := RunEventReconcile(ctx, cl, uncachedReader, log, scList, lsc, ignoredLabelPrefixes)
 			if err != nil {
 				log.Error("unable to reconcile the LocalStorageClass", logger.Err(err))
 			}
@@ -172,9 +178,10 @@ func RunLocalStorageClassWatcherController(
 			)
 
 			if shouldRequeue {
-				log.Warn("requeueing the request")
+				requeueAfter := requeueAfterForError(cfg, err)
+				log.Warn("requeueing the request", "requeueAfter", requeueAfter)
 				return reconcile.Result{
-					RequeueAfter: cfg.RequeueStorageClassInterval * time.Second,
+					RequeueAfter: requeueAfter,
 				}, nil
 			}
 
@@ -304,6 +311,20 @@ func RunLocalStorageClassWatcherController(
 	return c, nil
 }
 
+// requeueAfterForError picks the retry interval for a reconcile pass that asked
+// to be requeued. An *inuse.Error is retried on the longer RequeueInUseInterval
+// instead of RequeueStorageClassInterval: nothing but this timer notices the
+// PersistentVolume or unbound PersistentVolumeClaim blocking the operation
+// going away, and the regular interval would relist every PersistentVolume and
+// PersistentVolumeClaim in the cluster, uncached, every few seconds for as long
+// as it stays in use.
+func requeueAfterForError(cfg config.Options, err error) time.Duration {
+	if inuse.IsInUse(err) {
+		return cfg.RequeueInUseInterval * time.Second
+	}
+	return cfg.RequeueStorageClassInterval * time.Second
+}
+
 // localStorageClassEventHandler maps LocalStorageClass watch events onto
 // reconcile requests.
 func localStorageClassEventHandler(log logger.Logger) handler.TypedFuncs[*slv.LocalStorageClass, reconcile.Request] {
@@ -354,7 +375,7 @@ func localStorageClassEventHandler(log logger.Logger) handler.TypedFuncs[*slv.Lo
 	}
 }
 
-func RunEventReconcile(ctx context.Context, cl client.Client, log logger.Logger, scList *v1.StorageClassList, lsc *slv.LocalStorageClass, ignoredLabelPrefixes []string) (bool, error) {
+func RunEventReconcile(ctx context.Context, cl client.Client, uncachedReader client.Reader, log logger.Logger, scList *v1.StorageClassList, lsc *slv.LocalStorageClass, ignoredLabelPrefixes []string) (bool, error) {
 	// Resolve the effective LVMVolumeGroups (explicit list or the ones matched
 	// by the label selector) once per reconcile so that every downstream step
 	// operates on the same deterministic set. The LVMVolumeGroup list is only
@@ -410,10 +431,10 @@ func RunEventReconcile(ctx context.Context, cl client.Client, log logger.Logger,
 		return reconcileLSCCreateFunc(ctx, cl, log, scList, lsc, lvgList, effectiveLVGs, ignoredLabelPrefixes, csiWarning)
 	case UpdateReconcile:
 		log.Debug("running the update reconcile", "localStorageClass", lsc.Name)
-		return reconcileLSCUpdateFunc(ctx, cl, log, scList, lsc, lvgList, effectiveLVGs, ignoredLabelPrefixes, csiWarning)
+		return reconcileLSCUpdateFunc(ctx, cl, uncachedReader, log, scList, lsc, lvgList, effectiveLVGs, ignoredLabelPrefixes, csiWarning)
 	case DeleteReconcile:
 		log.Debug("running the delete reconcile", "localStorageClass", lsc.Name)
-		return reconcileLSCDeleteFunc(ctx, cl, log, scList, lsc)
+		return reconcileLSCDeleteFunc(ctx, cl, uncachedReader, log, scList, lsc)
 	default:
 		log.Debug("the LocalStorageClass should not be reconciled", "localStorageClass", lsc.Name)
 		// Nothing in the spec changed, but the nodes running the CSI node may

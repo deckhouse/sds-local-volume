@@ -55,7 +55,7 @@ var _ = Describe("local-storage-class-controller lvmVolumeGroups labelSelector",
 	reconcile := func(ctx SpecContext, lsc *slv.LocalStorageClass) (bool, error) {
 		scList := &v1.StorageClassList{}
 		Expect(cl.List(ctx, scList)).To(Succeed())
-		return controller.RunEventReconcile(ctx, cl, log, scList, lsc, nil)
+		return controller.RunEventReconcile(ctx, cl, cl, log, scList, lsc, nil)
 	}
 
 	selectorEntry := func(thinPoolName string) slv.LocalStorageClassLVG {

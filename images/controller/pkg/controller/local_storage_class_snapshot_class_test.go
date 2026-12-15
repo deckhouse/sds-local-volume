@@ -52,7 +52,7 @@ func reconcileSnapshotClassLSC(ctx SpecContext, cl client.Client, log logger.Log
 	scList := &v1.StorageClassList{}
 	Expect(cl.List(ctx, scList)).To(Succeed())
 
-	shouldRequeue, err := controller.RunEventReconcile(ctx, cl, log, scList, lsc, nil)
+	shouldRequeue, err := controller.RunEventReconcile(ctx, cl, cl, log, scList, lsc, nil)
 	Expect(err).NotTo(HaveOccurred())
 	Expect(shouldRequeue).To(BeFalse())
 

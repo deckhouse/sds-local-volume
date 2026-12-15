@@ -18,6 +18,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"reflect"
@@ -37,6 +38,7 @@ import (
 
 	"github.com/deckhouse/sds-common-lib/conditions"
 	"github.com/deckhouse/sds-common-lib/fsreserve"
+	"github.com/deckhouse/sds-common-lib/inuse"
 	"github.com/deckhouse/sds-common-lib/logger"
 	slv "github.com/deckhouse/sds-local-volume/api/v1alpha1"
 	"github.com/deckhouse/sds-local-volume/images/controller/pkg/internal"
@@ -145,6 +147,7 @@ func thinPoolName(t *slv.LocalStorageClassLVMThinPoolSpec) string {
 func reconcileLSCDeleteFunc(
 	ctx context.Context,
 	cl client.Client,
+	uncachedReader client.Reader,
 	log logger.Logger,
 	scList *v1.StorageClassList,
 	lsc *slv.LocalStorageClass,
@@ -169,6 +172,13 @@ func reconcileLSCDeleteFunc(
 
 		if sc.Provisioner != LocalStorageClassProvisioner {
 			log.Info("the StorageClass belongs to another provisioner, not deleting it", "storageClass", sc.Name, "provisioner", LocalStorageClassProvisioner)
+		} else if err := checkStorageClassUsage(ctx, uncachedReader, sc.Name); err != nil {
+			log.Warn("the StorageClass is still in use, not deleting it", logger.Err(err), slog.String("storageClass", sc.Name))
+			upErr := setLocalStorageClassInUse(ctx, cl, lsc, reasonOf(err), err.Error())
+			if upErr != nil {
+				log.Error("unable to update the LocalStorageClass status", logger.Err(upErr))
+			}
+			return true, err
 		} else {
 			log.Info("deleting the StorageClass", "storageClass", sc.Name, "provisioner", LocalStorageClassProvisioner)
 
@@ -229,6 +239,7 @@ func reconcileLSCDeleteFunc(
 func reconcileLSCUpdateFunc(
 	ctx context.Context,
 	cl client.Client,
+	uncachedReader client.Reader,
 	log logger.Logger,
 	scList *v1.StorageClassList,
 	lsc *slv.LocalStorageClass,
@@ -287,6 +298,21 @@ func reconcileLSCUpdateFunc(
 	switch {
 	case hasDiff:
 		log.Info("the StorageClass LVMVolumeGroups no longer match, recreating the StorageClass")
+
+		// A PersistentVolume or an unbound PersistentVolumeClaim still naming
+		// this StorageClass blocks the recreate the same way it blocks a
+		// delete: the parameters are immutable, so the only way to apply a new
+		// LVMVolumeGroups list is delete+create, and that would otherwise orphan
+		// a volume mid-recreate with no StorageClass left to describe it.
+		if err := checkStorageClassUsage(ctx, uncachedReader, oldSC.Name); err != nil {
+			log.Warn("the StorageClass is still in use, not recreating it", logger.Err(err), slog.String("storageClass", oldSC.Name))
+			upErr := setLocalStorageClassInUse(ctx, cl, lsc, reasonOf(err), err.Error())
+			if upErr != nil {
+				log.Error("unable to update the LocalStorageClass status", logger.Err(upErr))
+			}
+			return true, err
+		}
+
 		newSC, err := updateStorageClass(lsc, oldSC, effectiveLVGs, ignoredLabelPrefixes)
 		if err != nil {
 			log.Error("unable to build the StorageClass", logger.Err(err))
@@ -842,6 +868,57 @@ func setLocalStorageClassDeleting(ctx context.Context, cl client.Client, lsc *sl
 		Status:             metav1.ConditionFalse,
 		Reason:             conditions.ReasonDeleting,
 		Message:            "the LocalStorageClass is being deleted",
+		ObservedGeneration: lsc.Generation,
+	}, "", "")
+}
+
+// checkStorageClassUsage reports an *inuse.Error naming every PersistentVolume
+// and unbound PersistentVolumeClaim still referencing the StorageClass name,
+// or nil if there are none.
+//
+// reader must be cluster-wide and uncached: PersistentVolumeClaims are
+// namespaced, and the manager's cache is scoped to the controller namespace,
+// so the cached client would only ever see the claims next to the controller
+// itself.
+func checkStorageClassUsage(ctx context.Context, reader client.Reader, name string) error {
+	usage, err := inuse.StorageClassUsage(ctx, reader, name)
+	if err != nil {
+		return fmt.Errorf("check the usage of the StorageClass %s: %w", name, err)
+	}
+	if usage.InUse() {
+		return &inuse.Error{Resource: "StorageClass " + name, Usage: usage}
+	}
+	return nil
+}
+
+// reasonOf returns the machine-readable condition reason err carries through
+// the sds-common-lib Reason() convention — conditions.ReasonInUse for an
+// *inuse.Error — or conditions.ReasonReconcileFailed for any other error.
+func reasonOf(err error) string {
+	var reasoned interface {
+		error
+		Reason() string
+	}
+	if errors.As(err, &reasoned) {
+		return reasoned.Reason()
+	}
+	return conditions.ReasonReconcileFailed
+}
+
+// setLocalStorageClassInUse reports that a delete or recreate of the managed
+// StorageClass is held back by a dependent, without touching the phase or the
+// finalizers: the LocalStorageClass and its StorageClass both stay exactly as
+// they are, and the caller's requeue lets a later pass complete the operation
+// once the dependent is gone.
+//
+// The phase vocabulary is Created/Failed and has no word for this either, the
+// same reason setLocalStorageClassDeleting leaves it alone.
+func setLocalStorageClassInUse(ctx context.Context, cl client.Client, lsc *slv.LocalStorageClass, reason, message string) error {
+	return publishLocalStorageClassStatus(ctx, cl, lsc, metav1.Condition{
+		Type:               slv.ConditionTypeReady,
+		Status:             metav1.ConditionFalse,
+		Reason:             reason,
+		Message:            message,
 		ObservedGeneration: lsc.Generation,
 	}, "", "")
 }
