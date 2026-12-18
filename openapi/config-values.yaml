@@ -55,6 +55,8 @@ properties:
 
           By default (`kubernetes.io/os: linux`), it runs on every Linux node. A custom value replaces the default one and is not merged with it.
 
+          Disabling the module removes its node label and CSI topology label without moving data. The `sds-node-configurator` agent remains scheduled on the node only if the `sds-replicated-volume` or `sds-elastic` node label still selects it.
+
           **Caution!** Changing this parameter does not result in data redistribution. If node with data no longer matches the `nodeSelector`, data on that node will become inaccessible.
   storageClassLabelIgnoredPrefixes:
     type: array
