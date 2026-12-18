@@ -1,0 +1,27 @@
+date: "2026-12-18"
+summary: "The controller preserves local storage classes while volumes or pending claims still depend on them."
+
+highlights:
+  - "If deleting or recreating a `StorageClass` would affect a `PersistentVolume` or an unbound `PersistentVolumeClaim`, `LocalStorageClass` lists them under `Ready` with reason `InUse`."
+  - "Re-enabling the module restores deletion protection for existing classes."
+
+improvements:
+  - "`ValidatingAdmissionPolicy` blocks direct changes to managed `StorageClass` objects except annotation updates. Manage the class through `LocalStorageClass`."
+
+fixes:
+  - "After the module is disabled and enabled again, a LocalStorageClass and its StorageClass get their finalizers back, so deleting a StorageClass that is still in use is blocked again."
+  - "Release notes in both languages are now included in the release image for display in Deckhouse."
+  - "The module removes its node labels on deletion. During cluster teardown, `dhctl` can delete managed `StorageClass` objects."
+
+security:
+  - "Updated Go dependencies including `golang.org/x/net` and `golang.org/x/text` to address known vulnerabilities."
+
+breaking:
+  - "Requires Deckhouse 1.74 or later and Kubernetes 1.30 or later. `ValidatingAdmissionPolicy` returns HTTP 403 when it rejects a request."
+
+upgrade_notes:
+  - "Before upgrading, check the Deckhouse and Kubernetes versions and make sure clients handle HTTP 403."
+  - "For `InUse`, migrate or remove the listed dependencies or revert the change. The controller checks again every minute and resumes automatically."
+
+docs:
+  - "The FAQ explains how to resolve `InUse`."
