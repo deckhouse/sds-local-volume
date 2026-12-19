@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	github.com/deckhouse/sds-common-lib v0.32.0
 	github.com/deckhouse/module-sdk v0.14.2
-	github.com/kubernetes-csi/external-snapshotter/client/v8 v8.4.0
+	github.com/kubernetes-csi/external-snapshotter/client/v8 v8.7.0
 	github.com/stretchr/testify v1.12.1
 	k8s.io/api v0.37.4
 	k8s.io/apiextensions-apiserver v0.37.4
