@@ -9,7 +9,7 @@ require (
 	github.com/deckhouse/sds-local-volume/lib/go/common v0.0.0-20260817195343-682df4d51ffd
 	github.com/deckhouse/sds-node-configurator/api v0.0.0-20261105063529-cfd9d4738615
 	github.com/deckhouse/deckhouse/pkg/metrics-storage v0.4.0
-	github.com/onsi/ginkgo/v2 v2.38.0
+	github.com/onsi/ginkgo/v2 v2.39.1
 	github.com/onsi/gomega v1.46.0
 	github.com/prometheus/client_golang v1.25.0
 	github.com/stretchr/testify v1.12.1
