@@ -100,7 +100,7 @@ func TestStorageClassAdmissionPolicy(t *testing.T) {
 		if denial != nil {
 			break
 		}
-		if err := admin.StorageV1().StorageClasses().Delete(ctx, blocked.Name, metav1.DeleteOptions{}); err != nil {
+		if err := controller.StorageV1().StorageClasses().Delete(ctx, blocked.Name, metav1.DeleteOptions{}); err != nil {
 			t.Fatal(err)
 		}
 		if time.Now().After(deadline) {
