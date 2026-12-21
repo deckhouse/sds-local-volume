@@ -49,6 +49,92 @@ spec:
           spec:
             description: Defines a Kubernetes StorageClass configuration.
             properties:
+              fileDevices:
+                description: |-
+                  Storage on file devices that the class creates itself: on every selected node, a file on the node's filesystem
+                  that grows as volumes fill it, up to `sizeLimit`, with a thin pool on it. The controller creates and keeps an
+                  LVMVolumeGroupSet for it (its name is in `status.lvmVolumeGroupSetName`), and the StorageClass refers to the class
+                  rather than listing LVMVolumeGroups: the groups new volumes go to are in `status.lvmVolumeGroups` and follow the
+                  nodes. Exactly one of `lvm` and `fileDevices` is set, and a class cannot be switched between them.
+
+                  For thick volumes, disks mixed with files, several file devices or another directory, describe an
+                  LVMVolumeGroupSet and use `lvm`.
+                properties:
+                  nodeSelector:
+                    description: |-
+                      The nodes to create the storage on. Only nodes of the module (`dataNodes`) are used; nodes that match but are not
+                      among them are named in the `Ready` condition. Unset: every node of the module.
+                    properties:
+                      matchExpressions:
+                        description: matchExpressions is a list of label selector
+                          requirements. The requirements are ANDed.
+                        items:
+                          description: |-
+                            A label selector requirement is a selector that contains values, a key, and an operator that
+                            relates the key and values.
+                          properties:
+                            key:
+                              description: key is the label key that the selector
+                                applies to.
+                              type: string
+                            operator:
+                              description: |-
+                                operator represents a key's relationship to a set of values.
+                                Valid operators are In, NotIn, Exists and DoesNotExist.
+                              type: string
+                            values:
+                              description: |-
+                                values is an array of string values. If the operator is In or NotIn,
+                                the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                the values array must be empty. This array is replaced during a strategic
+                                merge patch.
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                          required:
+                          - key
+                          - operator
+                          type: object
+                        type: array
+                        x-kubernetes-list-type: atomic
+                      matchLabels:
+                        additionalProperties:
+                          type: string
+                        description: |-
+                          matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                          map is equivalent to an element of matchExpressions, whose key field is "key", the
+                          operator is "In", and the values array contains only "value". The requirements are ANDed.
+                        type: object
+                    type: object
+                    x-kubernetes-map-type: atomic
+                  sizeLimit:
+                    description: |-
+                      The most the file device may take on the filesystem of each selected node: an absolute size in binary units
+                      (`200Gi`, at least 1Gi) or a share of that filesystem (`40%`, 1%–90%). The file starts small and grows as the
+                      class's volumes fill it, within this limit and the module's free-space reserve (`fileDevicesMinFreeSpacePercent` of
+                      sds-node-configurator). It can only be increased; a change between an absolute size and a share is checked on
+                      each node.
+                    maxLength: 32
+                    pattern: ^[0-9]+(Mi|Gi|Ti|Pi|Ei)$|^([1-9]|[1-8][0-9]|90)%$
+                    type: string
+                    x-kubernetes-validations:
+                    - message: '''fileDevices.sizeLimit'' must be at least 1Gi.'
+                      rule: self.endsWith('%') || quantity(self).compareTo(quantity('1Gi'))
+                        >= 0
+                required:
+                - sizeLimit
+                type: object
+                x-kubernetes-validations:
+                - message: '''fileDevices.sizeLimit'' can only be increased.'
+                  rule: '!has(oldSelf.sizeLimit) || self.sizeLimit.endsWith(''%'')
+                    || oldSelf.sizeLimit.endsWith(''%'') || quantity(self.sizeLimit).compareTo(quantity(oldSelf.sizeLimit))
+                    >= 0'
+                - message: '''fileDevices.sizeLimit'' can only be increased.'
+                  rule: '!has(oldSelf.sizeLimit) || !self.sizeLimit.endsWith(''%'')
+                    || !oldSelf.sizeLimit.endsWith(''%'') || int(self.sizeLimit.substring(0,
+                    size(self.sizeLimit) - 1)) >= int(oldSelf.sizeLimit.substring(0,
+                    size(oldSelf.sizeLimit) - 1))'
               fsType:
                 default: ext4
                 description: StorageClass file system type.
@@ -60,7 +146,8 @@ spec:
                 - message: Value is immutable.
                   rule: self == oldSelf
               lvm:
-                description: LVM configuration.
+                description: 'LVM configuration: the class provisions on LVMVolumeGroups
+                  that exist already. Exactly one of `lvm` and `fileDevices` is set.'
                 properties:
                   lvmVolumeGroups:
                     description: |-
@@ -243,10 +330,14 @@ spec:
                 - message: Value is immutable.
                   rule: self == oldSelf
             required:
-            - lvm
             - reclaimPolicy
             - volumeBindingMode
             type: object
+            x-kubernetes-validations:
+            - message: Exactly one of 'lvm' or 'fileDevices' must be set.
+              rule: has(self.lvm) != has(self.fileDevices)
+            - message: Switching a class between 'lvm' and 'fileDevices' is not allowed.
+              rule: has(self.fileDevices) == has(oldSelf.fileDevices)
           status:
             description: Current state of the StorageClass.
             properties:
@@ -417,8 +508,13 @@ spec:
                         in the message. A class with LVMVolumeGroups on nodes without
                         the module''s CSI node stays `True` with `reason: LVMVolumeGroupsOutsideCSINodes`
                         and the groups listed in the message: volumes cannot be used
-                        on those groups. Until the controller''s first pass over the
-                        resource the condition is absent rather than `Unknown`.'
+                        on those groups. A class with `fileDevices` is `False` with
+                        `reason: Pending` until one of its LVMVolumeGroups is Ready,
+                        and stays `True` with `reason: LVMVolumeGroupsOutsideSelector`
+                        (groups on nodes it no longer selects) or `reason: NodesOutsideDataNodes`
+                        (selected nodes that do not run the module), named in the
+                        message. Until the controller''s first pass over the resource
+                        the condition is absent rather than `Unknown`.'
                       maxLength: 316
                       pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
                       type: string
@@ -433,6 +529,87 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              lvmVolumeGroupSetName:
+                description: Name of the LVMVolumeGroupSet the controller keeps for
+                  a class with `fileDevices`.
+                type: string
+              lvmVolumeGroups:
+                description: |-
+                  The LVMVolumeGroups new volumes of a class with `fileDevices` go to: the Ready groups of its LVMVolumeGroupSet on
+                  nodes the class still selects. The StorageClass of such a class refers to the class instead of listing them, and
+                  the scheduler and the CSI driver read the list from here. Existing volumes do not depend on it.
+                items:
+                  properties:
+                    labelSelector:
+                      description: Label selector that selects one or more LVMVolumeGroup
+                        resources by their labels. Mutually exclusive with `name`.
+                      properties:
+                        matchExpressions:
+                          description: List of label selector requirements. The requirements
+                            are ANDed.
+                          items:
+                            description: A label selector requirement -- a key, an
+                              operator and, for some operators, a list of values.
+                            properties:
+                              key:
+                                description: key is the label key that the selector
+                                  applies to.
+                                type: string
+                              operator:
+                                description: operator represents a key's relationship
+                                  to a set of values. Valid operators are In, NotIn,
+                                  Exists and DoesNotExist.
+                                type: string
+                              values:
+                                description: values is an array of string values.
+                                  If the operator is In or NotIn, the values array
+                                  must be non-empty. If the operator is Exists or
+                                  DoesNotExist, the values array must be empty.
+                                items:
+                                  type: string
+                                type: array
+                                x-kubernetes-list-type: atomic
+                            required:
+                            - key
+                            - operator
+                            type: object
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        matchLabels:
+                          additionalProperties:
+                            type: string
+                          description: Map of {key,value} pairs. A single {key,value}
+                            in the matchLabels map is equivalent to an element of
+                            matchExpressions, whose key field is "key", the operator
+                            is "In", and the values array contains only "value".
+                          type: object
+                      type: object
+                      x-kubernetes-map-type: atomic
+                    name:
+                      description: LVMVolumeGroup resource name. Mutually exclusive
+                        with `labelSelector`.
+                      maxLength: 253
+                      type: string
+                    thin:
+                      description: Thin pool used for the LVMVolumeGroups selected
+                        by this entry. Required when `type` is `Thin`, forbidden when
+                        `type` is `Thick`.
+                      properties:
+                        poolName:
+                          description: Thin pool name.
+                          maxLength: 253
+                          minLength: 1
+                          pattern: ^.*$
+                          type: string
+                      required:
+                      - poolName
+                      type: object
+                  type: object
+                  x-kubernetes-validations:
+                  - message: Exactly one of name or labelSelector must be set.
+                    rule: has(self.name) != has(self.labelSelector)
+                maxItems: 1024
+                type: array
               observedGeneration:
                 description: |-
                   The value of `metadata.generation` the controller has last acted on. When it trails

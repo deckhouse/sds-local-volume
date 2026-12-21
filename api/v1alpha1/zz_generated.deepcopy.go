@@ -53,6 +53,31 @@ func (in *LocalStorageClassSpec) DeepCopyInto(out *LocalStorageClassSpec) {
 		*out = new(LocalStorageClassLVMSpec)
 		(*in).DeepCopyInto(*out)
 	}
+	if in.FileDevices != nil {
+		in, out := &in.FileDevices, &out.FileDevices
+		*out = new(LocalStorageClassFileDevicesSpec)
+		(*in).DeepCopyInto(*out)
+	}
+}
+
+// DeepCopyInto is a deepcopy function, copying the receiver, writing into out. in must be non-nil.
+func (in *LocalStorageClassFileDevicesSpec) DeepCopyInto(out *LocalStorageClassFileDevicesSpec) {
+	*out = *in
+	if in.NodeSelector != nil {
+		in, out := &in.NodeSelector, &out.NodeSelector
+		*out = new(metav1.LabelSelector)
+		(*in).DeepCopyInto(*out)
+	}
+}
+
+// DeepCopy is a deepcopy function, copying the receiver, creating a new LocalStorageClassFileDevicesSpec.
+func (in *LocalStorageClassFileDevicesSpec) DeepCopy() *LocalStorageClassFileDevicesSpec {
+	if in == nil {
+		return nil
+	}
+	out := new(LocalStorageClassFileDevicesSpec)
+	in.DeepCopyInto(out)
+	return out
 }
 
 // DeepCopy is a deepcopy function, copying the receiver, creating a new LocalStorageClassSpec.
@@ -166,6 +191,13 @@ func (in *LocalStorageClassStatus) DeepCopyInto(out *LocalStorageClassStatus) {
 		in, out := &in.Capacity, &out.Capacity
 		*out = new(LocalStorageClassCapacity)
 		(*in).DeepCopyInto(*out)
+	}
+	if in.LVMVolumeGroups != nil {
+		in, out := &in.LVMVolumeGroups, &out.LVMVolumeGroups
+		*out = make([]LocalStorageClassLVG, len(*in))
+		for i := range *in {
+			(*in)[i].DeepCopyInto(&(*out)[i])
+		}
 	}
 }
 

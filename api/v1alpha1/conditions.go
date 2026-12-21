@@ -46,6 +46,17 @@ const (
 	// reason of its own lets the partial state be filtered and alerted on
 	// rather than parsed out of the message.
 	ConditionReasonLVMVolumeGroupsOutsideCSINodes = "LVMVolumeGroupsOutsideCSINodes"
+
+	// ConditionReasonNodesOutsideDataNodes is the reason of a Ready=True
+	// condition of a class with fileDevices whose nodeSelector matches nodes
+	// the module does not run on: no storage is created there.
+	ConditionReasonNodesOutsideDataNodes = "NodesOutsideDataNodes"
+
+	// ConditionReasonLVMVolumeGroupsOutsideSelector is the reason of a
+	// Ready=True condition of a class with fileDevices that has LVMVolumeGroups
+	// on nodes it no longer selects: new volumes do not go there, existing ones
+	// go on working.
+	ConditionReasonLVMVolumeGroupsOutsideSelector = "LVMVolumeGroupsOutsideSelector"
 )
 
 // LocalStorageClassConditionTypes is every condition type a LocalStorageClass

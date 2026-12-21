@@ -195,6 +195,27 @@ func reconcileLSCDeleteFunc(
 		}
 	}
 
+	if lsc.Spec.FileDevices != nil {
+		log.Debug("releasing the file devices of the class")
+		done, err := releaseFileDevices(ctx, cl, uncachedReader, log, lsc)
+		if err != nil {
+			log.Error("unable to release the file devices of the class", logger.Err(err))
+			upErr := updateLocalStorageClassPhase(ctx, cl, lsc, FailedStatusPhase, fmt.Sprintf("Unable to release the file devices of the class, err: %s", err.Error()))
+			if upErr != nil {
+				log.Error("unable to update the LocalStorageClass status", logger.Err(upErr))
+			}
+			return true, err
+		}
+		if !done {
+			// The set or the groups have not gone yet. The finalizer stays: the
+			// class is what is responsible for them until they have.
+			if err := setLocalStorageClassDeleting(ctx, cl, lsc); err != nil && !apierrors.IsNotFound(err) {
+				log.Error("unable to publish the Deleting condition", logger.Err(err))
+			}
+			return true, nil
+		}
+	}
+
 	log.Debug("removing the finalizer", "finalizer", LocalStorageClassFinalizerName)
 	removed, err := removeControllerFinalizers(ctx, cl, lsc)
 	if err != nil {
@@ -246,7 +267,7 @@ func reconcileLSCUpdateFunc(
 	lvgList *snc.LVMVolumeGroupList,
 	effectiveLVGs []slv.LocalStorageClassLVG,
 	ignoredLabelPrefixes []string,
-	csiWarning string,
+	note readyNote,
 ) (bool, error) {
 	log = log.Named("update").With("localStorageClass", lsc.Name)
 
@@ -374,7 +395,7 @@ func reconcileLSCUpdateFunc(
 		log.Info("updated the StorageClass snapshot class annotation", "storageClass", oldSC.Name)
 	}
 
-	err = setLocalStorageClassCreated(ctx, cl, lsc, csiWarning)
+	err = setLocalStorageClassReady(ctx, cl, lsc, note)
 	if err != nil {
 		log.Error("unable to update the LocalStorageClass status", logger.Err(err))
 		return true, err
@@ -480,6 +501,14 @@ func hasSCDiff(sc *v1.StorageClass, lsc *slv.LocalStorageClass, effectiveLVGs []
 // existing StorageClass, so such a difference is applied by recreating it,
 // while a difference in the labels alone is applied in place.
 func hasSCSpecDiff(sc *v1.StorageClass, lsc *slv.LocalStorageClass, effectiveLVGs []slv.LocalStorageClassLVG) (bool, error) {
+	if lsc.Spec.FileDevices != nil {
+		// The StorageClass of a class with fileDevices names the class; its
+		// groups are in the class status and change without it.
+		return sc.Parameters[slv.StorageClassLocalStorageClassParameter] != lsc.Name ||
+			sc.Parameters[LVMVolumeGroupsParamKey] != "" ||
+			sc.Parameters[LVMTypeParamKey] != LVMThinType, nil
+	}
+
 	currentLVGs, err := getLVGFromSCParams(sc)
 	if err != nil {
 		return false, err
@@ -602,7 +631,7 @@ func reconcileLSCCreateFunc(
 	lvgList *snc.LVMVolumeGroupList,
 	effectiveLVGs []slv.LocalStorageClassLVG,
 	ignoredLabelPrefixes []string,
-	csiWarning string,
+	note readyNote,
 ) (bool, error) {
 	log = log.Named("create").With("localStorageClass", lsc.Name)
 
@@ -664,7 +693,7 @@ func reconcileLSCCreateFunc(
 	}
 	log.Debug("StorageClass finalizer addition result", "finalizer", LocalStorageClassFinalizerName, "storageClass", sc.Name, "added", added)
 
-	err = setLocalStorageClassCreated(ctx, cl, lsc, csiWarning)
+	err = setLocalStorageClassReady(ctx, cl, lsc, note)
 	if err != nil {
 		log.Error("unable to update the LocalStorageClass status", logger.Err(err))
 		return true, err
@@ -776,27 +805,38 @@ func configureStorageClass(lsc *slv.LocalStorageClass, effectiveLVGs []slv.Local
 	volumeBindingMode := v1.VolumeBindingMode(lsc.Spec.VolumeBindingMode)
 	AllowVolumeExpansion := AllowVolumeExpansionDefaultValue
 
-	if lsc.Spec.LVM == nil {
-		//TODO: add support for other LSC types
-		return nil, fmt.Errorf("unable to identify the LocalStorageClass type")
-	}
-
-	lvgsParam, err := yaml.Marshal(effectiveLVGs)
-	if err != nil {
-		return nil, err
-	}
-
 	fsType := lsc.Spec.FSType
 	if fsType == "" {
 		fsType = DefaultFSType
 	}
 
-	params := map[string]string{
-		TypeParamKey:                 LocalStorageClassLvmType,
-		LVMTypeParamKey:              lsc.Spec.LVM.Type,
-		LVMVolumeBindingModeParamKey: lsc.Spec.VolumeBindingMode,
-		LVMVolumeGroupsParamKey:      string(lvgsParam),
-		FSTypeParamKey:               fsType,
+	var params map[string]string
+	switch {
+	case lsc.Spec.FileDevices != nil:
+		// The groups of the class change as nodes come and go, and the
+		// parameters of a StorageClass cannot: it names the class, and the
+		// scheduler and the CSI driver read the groups from its status.
+		params = map[string]string{
+			TypeParamKey:                 LocalStorageClassLvmType,
+			LVMTypeParamKey:              LVMThinType,
+			LVMVolumeBindingModeParamKey: lsc.Spec.VolumeBindingMode,
+			slv.StorageClassLocalStorageClassParameter: lsc.Name,
+			FSTypeParamKey: fsType,
+		}
+	case lsc.Spec.LVM != nil:
+		lvgsParam, err := yaml.Marshal(effectiveLVGs)
+		if err != nil {
+			return nil, err
+		}
+		params = map[string]string{
+			TypeParamKey:                 LocalStorageClassLvmType,
+			LVMTypeParamKey:              lsc.Spec.LVM.Type,
+			LVMVolumeBindingModeParamKey: lsc.Spec.VolumeBindingMode,
+			LVMVolumeGroupsParamKey:      string(lvgsParam),
+			FSTypeParamKey:               fsType,
+		}
+	default:
+		return nil, fmt.Errorf("unable to identify the LocalStorageClass type")
 	}
 
 	// A CSI driver never sees the annotations of a StorageClass, so carry the
@@ -810,13 +850,13 @@ func configureStorageClass(lsc *slv.LocalStorageClass, effectiveLVGs []slv.Local
 		params[fsreserve.ParameterKey] = strconv.Itoa(reservedPercent)
 	}
 
-	if lsc.Spec.LVM.Thick != nil && lsc.Spec.LVM.Thick.Contiguous != nil {
+	if lsc.Spec.LVM != nil && lsc.Spec.LVM.Thick != nil && lsc.Spec.LVM.Thick.Contiguous != nil {
 		if *lsc.Spec.LVM.Thick.Contiguous {
 			params[LVMThickContiguousParamKey] = "true"
 		}
 	}
 
-	if lsc.Spec.LVM.VolumeCleanup != "" {
+	if lsc.Spec.LVM != nil && lsc.Spec.LVM.VolumeCleanup != "" {
 		params[LVMVolumeCleanupParamKey] = lsc.Spec.LVM.VolumeCleanup
 	}
 
@@ -1172,11 +1212,12 @@ func validateLocalStorageClass(
 				fmt.Fprintf(&failedMsgBuilder, "Some LVMVolumeGroups use thin pools though device type is Thick, LVG names: %s\n", strings.Join(LVGsWithTps, ","))
 			}
 		}
-	} else {
-		// TODO: add support for other types
+	} else if lsc.Spec.FileDevices == nil {
 		valid = false
 		fmt.Fprintf(&failedMsgBuilder, "Unable to identify a type of LocalStorageClass %s", lsc.Name)
 	}
+	// A class with fileDevices has nothing more to check here: its groups are
+	// the ones its LVMVolumeGroupSet creates (reconcileFileDevices).
 
 	return valid, failedMsgBuilder.String()
 }

@@ -27,6 +27,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	v1 "k8s.io/api/storage/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/workqueue"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -242,16 +243,20 @@ func RunLocalStorageClassWatcherController(
 		mgr.GetCache(),
 		&snc.LVMVolumeGroup{},
 		handler.TypedEnqueueRequestsFromMapFunc[*snc.LVMVolumeGroup, reconcile.Request](
-			func(ctx context.Context, _ *snc.LVMVolumeGroup) []reconcile.Request {
+			func(ctx context.Context, lvg *snc.LVMVolumeGroup) []reconcile.Request {
 				lscList := &slv.LocalStorageClassList{}
 				if err := cl.List(ctx, lscList); err != nil {
 					log.Named("lvg-watcher").Error("unable to list the LocalStorageClasses after an LVMVolumeGroup change", logger.Err(err))
 					return nil
 				}
+				// The map runs for the old and the new object of an update, so a
+				// group that loses the class label still reaches its class.
+				classUID := lvg.Labels[slv.LocalStorageClassUIDLabel]
 				reqs := make([]reconcile.Request, 0, len(lscList.Items))
 				for i := range lscList.Items {
 					lsc := &lscList.Items[i]
-					if !lscUsesLabelSelector(lsc) {
+					ofClass := classUID != "" && string(lsc.UID) == classUID
+					if !lscUsesLabelSelector(lsc) && !ofClass {
 						continue
 					}
 					reqs = append(reqs, reconcile.Request{
@@ -269,13 +274,86 @@ func RunLocalStorageClassWatcherController(
 			CreateFunc: func(event.TypedCreateEvent[*snc.LVMVolumeGroup]) bool { return true },
 			DeleteFunc: func(event.TypedDeleteEvent[*snc.LVMVolumeGroup]) bool { return true },
 			UpdateFunc: func(e event.TypedUpdateEvent[*snc.LVMVolumeGroup]) bool {
-				return !reflect.DeepEqual(e.ObjectOld.GetLabels(), e.ObjectNew.GetLabels())
+				if !reflect.DeepEqual(e.ObjectOld.GetLabels(), e.ObjectNew.GetLabels()) {
+					return true
+				}
+				// A group of a class with fileDevices joins or leaves the
+				// groups new volumes go to as it becomes Ready or goes away.
+				_, ofClass := e.ObjectNew.Labels[slv.LocalStorageClassUIDLabel]
+				return ofClass && (e.ObjectOld.Status.Phase != e.ObjectNew.Status.Phase ||
+					(e.ObjectOld.DeletionTimestamp == nil) != (e.ObjectNew.DeletionTimestamp == nil))
 			},
 			GenericFunc: func(event.TypedGenericEvent[*snc.LVMVolumeGroup]) bool { return false },
 		},
 	))
 	if err != nil {
 		log.Error("unable to watch the LVMVolumeGroups", logger.Err(err))
+		return nil, err
+	}
+
+	// Watch the LVMVolumeGroupSets of the classes with fileDevices, so that a set
+	// edited or deleted by hand is brought back to its class.
+	err = c.Watch(source.Kind(
+		mgr.GetCache(),
+		&snc.LVMVolumeGroupSet{},
+		handler.TypedEnqueueRequestsFromMapFunc[*snc.LVMVolumeGroupSet, reconcile.Request](
+			func(_ context.Context, set *snc.LVMVolumeGroupSet) []reconcile.Request {
+				owner := metav1.GetControllerOf(set)
+				if owner == nil || owner.Kind != "LocalStorageClass" || owner.APIVersion != slv.SchemeGroupVersion.String() {
+					return nil
+				}
+				return []reconcile.Request{{NamespacedName: types.NamespacedName{Name: owner.Name}}}
+			},
+		),
+		predicate.TypedFuncs[*snc.LVMVolumeGroupSet]{
+			CreateFunc: func(event.TypedCreateEvent[*snc.LVMVolumeGroupSet]) bool { return true },
+			DeleteFunc: func(event.TypedDeleteEvent[*snc.LVMVolumeGroupSet]) bool { return true },
+			UpdateFunc: func(e event.TypedUpdateEvent[*snc.LVMVolumeGroupSet]) bool {
+				return e.ObjectOld.Generation != e.ObjectNew.Generation ||
+					!reflect.DeepEqual(e.ObjectOld.GetLabels(), e.ObjectNew.GetLabels()) ||
+					!reflect.DeepEqual(e.ObjectOld.GetOwnerReferences(), e.ObjectNew.GetOwnerReferences())
+			},
+			GenericFunc: func(event.TypedGenericEvent[*snc.LVMVolumeGroupSet]) bool { return false },
+		},
+	))
+	if err != nil {
+		log.Error("unable to watch the LVMVolumeGroupSets", logger.Err(err))
+		return nil, err
+	}
+
+	// Watch the labels of the nodes for the classes with fileDevices: their
+	// nodeSelector decides which groups new volumes go to and which nodes are
+	// outside the module.
+	err = c.Watch(source.Kind(
+		mgr.GetCache(),
+		&corev1.Node{},
+		handler.TypedEnqueueRequestsFromMapFunc[*corev1.Node, reconcile.Request](
+			func(ctx context.Context, _ *corev1.Node) []reconcile.Request {
+				lscList := &slv.LocalStorageClassList{}
+				if err := cl.List(ctx, lscList); err != nil {
+					log.Named("node-watcher").Error("unable to list the LocalStorageClasses after a node label change", logger.Err(err))
+					return nil
+				}
+				var reqs []reconcile.Request
+				for _, lsc := range lscList.Items {
+					if lsc.Spec.FileDevices != nil {
+						reqs = append(reqs, reconcile.Request{NamespacedName: types.NamespacedName{Name: lsc.Name}})
+					}
+				}
+				return reqs
+			},
+		),
+		predicate.TypedFuncs[*corev1.Node]{
+			CreateFunc: func(event.TypedCreateEvent[*corev1.Node]) bool { return true },
+			DeleteFunc: func(event.TypedDeleteEvent[*corev1.Node]) bool { return true },
+			UpdateFunc: func(e event.TypedUpdateEvent[*corev1.Node]) bool {
+				return !reflect.DeepEqual(e.ObjectOld.GetLabels(), e.ObjectNew.GetLabels())
+			},
+			GenericFunc: func(event.TypedGenericEvent[*corev1.Node]) bool { return false },
+		},
+	))
+	if err != nil {
+		log.Error("unable to watch the node labels", logger.Err(err))
 		return nil, err
 	}
 
@@ -392,7 +470,26 @@ func RunEventReconcile(ctx context.Context, cl client.Client, uncachedReader cli
 		}
 	}
 
+	// A class with fileDevices keeps its LVMVolumeGroupSet first: its groups are
+	// the ones the set creates, and they are what the rest of the pass works on.
+	var fdView *fileDevicesView
+	if lsc.Spec.FileDevices != nil && lsc.DeletionTimestamp == nil {
+		view, err := reconcileFileDevices(ctx, cl, lsc, lvgList)
+		if err != nil {
+			log.Error("unable to keep the file devices of the LocalStorageClass", logger.Err(err), slog.String("localStorageClass", lsc.Name))
+			upError := updateLocalStorageClassPhase(ctx, cl, lsc, FailedStatusPhase, err.Error())
+			if upError != nil {
+				err = errors.Join(err, fmt.Errorf("[runEventReconcile] unable to update the LocalStorageClass %s status: %w", lsc.Name, upError))
+			}
+			return true, err
+		}
+		fdView = &view
+	}
+
 	effectiveLVGs, err := resolveEffectiveLVGs(lsc, lvgList)
+	if fdView != nil {
+		effectiveLVGs = fdView.effective
+	}
 	if err != nil && lsc.DeletionTimestamp == nil {
 		log.Error("unable to resolve the LVMVolumeGroups for the LocalStorageClass", logger.Err(err), slog.String("localStorageClass", lsc.Name))
 		upError := updateLocalStorageClassPhase(ctx, cl, lsc, FailedStatusPhase, err.Error())
@@ -402,8 +499,12 @@ func RunEventReconcile(ctx context.Context, cl client.Client, uncachedReader cli
 		return true, err
 	}
 
-	var csiWarning string
-	if lsc.DeletionTimestamp == nil {
+	var note readyNote
+	switch {
+	case fdView != nil:
+		// The set selects only nodes that run the CSI node.
+		note = fileDevicesNote(*fdView)
+	case lsc.DeletionTimestamp == nil:
 		// The nodes only feed a warning, so failing to list them does not fail
 		// the class: the pass is retried and the phase is left as it is.
 		csiNodes, err := csiNodeNames(ctx, cl)
@@ -411,7 +512,7 @@ func RunEventReconcile(ctx context.Context, cl client.Client, uncachedReader cli
 			log.Error("unable to list the nodes running the CSI node", logger.Err(err), slog.String("localStorageClass", lsc.Name))
 			return true, err
 		}
-		csiWarning = slv.LVMVolumeGroupsOutsideCSINodesMessage(lvgsOnNodesWithoutCSI(lvgList, effectiveLVGs, csiNodes))
+		note = csiNote(slv.LVMVolumeGroupsOutsideCSINodesMessage(lvgsOnNodesWithoutCSI(lvgList, effectiveLVGs, csiNodes)))
 	}
 
 	recType, err := identifyReconcileFunc(scList, lsc, effectiveLVGs, ignoredLabelPrefixes)
@@ -447,10 +548,10 @@ func RunEventReconcile(ctx context.Context, cl client.Client, uncachedReader cli
 	switch recType {
 	case CreateReconcile:
 		log.Debug("running the create reconcile", "localStorageClass", lsc.Name)
-		return reconcileLSCCreateFunc(ctx, cl, log, scList, lsc, lvgList, effectiveLVGs, ignoredLabelPrefixes, csiWarning)
+		return reconcileLSCCreateFunc(ctx, cl, log, scList, lsc, lvgList, effectiveLVGs, ignoredLabelPrefixes, note)
 	case UpdateReconcile:
 		log.Debug("running the update reconcile", "localStorageClass", lsc.Name)
-		return reconcileLSCUpdateFunc(ctx, cl, uncachedReader, log, scList, lsc, lvgList, effectiveLVGs, ignoredLabelPrefixes, csiWarning)
+		return reconcileLSCUpdateFunc(ctx, cl, uncachedReader, log, scList, lsc, lvgList, effectiveLVGs, ignoredLabelPrefixes, note)
 	case DeleteReconcile:
 		log.Debug("running the delete reconcile", "localStorageClass", lsc.Name)
 		return reconcileLSCDeleteFunc(ctx, cl, uncachedReader, log, scList, lsc)
@@ -458,9 +559,8 @@ func RunEventReconcile(ctx context.Context, cl client.Client, uncachedReader cli
 		log.Debug("the LocalStorageClass should not be reconciled", "localStorageClass", lsc.Name)
 		// Nothing in the spec changed, but the nodes running the CSI node may
 		// have: keep the warning about the LVMVolumeGroups outside them current.
-		if lsc.DeletionTimestamp == nil && lsc.Status != nil &&
-			lsc.Status.Phase == CreatedStatusPhase && lsc.Status.Reason != csiWarning {
-			if err := setLocalStorageClassCreated(ctx, cl, lsc, csiWarning); err != nil {
+		if lsc.DeletionTimestamp == nil && lsc.Status != nil && readyNoteStale(lsc, note) {
+			if err := setLocalStorageClassReady(ctx, cl, lsc, note); err != nil {
 				log.Error("unable to update the LocalStorageClass status", logger.Err(err), slog.String("localStorageClass", lsc.Name))
 				return true, err
 			}

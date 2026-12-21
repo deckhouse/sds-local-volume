@@ -365,12 +365,12 @@ func clearManualEvictionLabelsIfNeeded(ctx context.Context, cl client.Client, lo
 
 		healthy := true
 		badLVGs := strings.Builder{}
-		for _, lvg := range lsc.Spec.LVM.LVMVolumeGroups {
-			kubeLvg := lvgs[lvg.Name]
+		for _, name := range dependentLVGNames(&lsc, lvgList.Items) {
+			kubeLvg := lvgs[name]
 
 			if _, exist := kubeLvg.Labels[candidateManualEvictionLabel]; exist {
 				healthy = false
-				fmt.Fprintf(&badLVGs, "%s ", lvg.Name)
+				fmt.Fprintf(&badLVGs, "%s ", name)
 			}
 		}
 
@@ -417,9 +417,9 @@ func getManuallyEvictedLVGsAndLSCs(ctx context.Context, cl client.Client, node v
 
 	// This case is a base case, when the controller did not label any resource.
 	for _, lsc := range lscList.Items {
-		for _, lvg := range lsc.Spec.LVM.LVMVolumeGroups {
-			if _, match := usedLvgs[lvg.Name]; match {
-				unhealthyLvgs[lvg.Name] = usedLvgs[lvg.Name]
+		for _, name := range dependentLVGNames(&lsc, lvgList.Items) {
+			if _, match := usedLvgs[name]; match {
+				unhealthyLvgs[name] = usedLvgs[name]
 				unhealthyLscs[lsc.Name] = lsc
 			}
 		}

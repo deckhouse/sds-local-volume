@@ -52,6 +52,8 @@ type LocalStorageClassList struct {
 }
 
 // Defines a Kubernetes StorageClass configuration.
+// +kubebuilder:validation:XValidation:rule="has(self.lvm) != has(self.fileDevices)",message="Exactly one of 'lvm' or 'fileDevices' must be set."
+// +kubebuilder:validation:XValidation:rule="has(self.fileDevices) == has(oldSelf.fileDevices)",message="Switching a class between 'lvm' and 'fileDevices' is not allowed."
 type LocalStorageClassSpec struct {
 	// StorageClass reclaim policy. Possible values:
 	//
@@ -69,9 +71,20 @@ type LocalStorageClassSpec struct {
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="Value is immutable."
 	VolumeBindingMode string `json:"volumeBindingMode"`
 
-	// LVM configuration.
-	// +kubebuilder:validation:Required
+	// LVM configuration: the class provisions on LVMVolumeGroups that exist already. Exactly one of `lvm` and `fileDevices` is set.
+	// +optional
 	LVM *LocalStorageClassLVMSpec `json:"lvm,omitempty"`
+
+	// Storage on file devices that the class creates itself: on every selected node, a file on the node's filesystem
+	// that grows as volumes fill it, up to `sizeLimit`, with a thin pool on it. The controller creates and keeps an
+	// LVMVolumeGroupSet for it (its name is in `status.lvmVolumeGroupSetName`), and the StorageClass refers to the class
+	// rather than listing LVMVolumeGroups: the groups new volumes go to are in `status.lvmVolumeGroups` and follow the
+	// nodes. Exactly one of `lvm` and `fileDevices` is set, and a class cannot be switched between them.
+	//
+	// For thick volumes, disks mixed with files, several file devices or another directory, describe an
+	// LVMVolumeGroupSet and use `lvm`.
+	// +optional
+	FileDevices *LocalStorageClassFileDevicesSpec `json:"fileDevices,omitempty"`
 
 	// StorageClass file system type.
 	// +optional
@@ -120,6 +133,26 @@ type LocalStorageClassLVMSpec struct {
 	LVMVolumeGroups []LocalStorageClassLVG `json:"lvmVolumeGroups"`
 }
 
+// File devices a LocalStorageClass creates itself.
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.sizeLimit) || self.sizeLimit.endsWith('%') || oldSelf.sizeLimit.endsWith('%') || quantity(self.sizeLimit).compareTo(quantity(oldSelf.sizeLimit)) >= 0",message="'fileDevices.sizeLimit' can only be increased."
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.sizeLimit) || !self.sizeLimit.endsWith('%') || !oldSelf.sizeLimit.endsWith('%') || int(self.sizeLimit.substring(0, size(self.sizeLimit) - 1)) >= int(oldSelf.sizeLimit.substring(0, size(oldSelf.sizeLimit) - 1))",message="'fileDevices.sizeLimit' can only be increased."
+type LocalStorageClassFileDevicesSpec struct {
+	// The most the file device may take on the filesystem of each selected node: an absolute size in binary units
+	// (`200Gi`, at least 1Gi) or a share of that filesystem (`40%`, 1%–90%). The file starts small and grows as the
+	// class's volumes fill it, within this limit and the module's free-space reserve (`fileDevicesMinFreeSpacePercent` of
+	// sds-node-configurator). It can only be increased; a change between an absolute size and a share is checked on
+	// each node.
+	// +kubebuilder:validation:MaxLength=32
+	// +kubebuilder:validation:Pattern=`^[0-9]+(Mi|Gi|Ti|Pi|Ei)$|^([1-9]|[1-8][0-9]|90)%$`
+	// +kubebuilder:validation:XValidation:rule="self.endsWith('%') || quantity(self).compareTo(quantity('1Gi')) >= 0",message="'fileDevices.sizeLimit' must be at least 1Gi."
+	SizeLimit string `json:"sizeLimit"`
+
+	// The nodes to create the storage on. Only nodes of the module (`dataNodes`) are used; nodes that match but are not
+	// among them are named in the `Ready` condition. Unset: every node of the module.
+	// +optional
+	NodeSelector *metav1.LabelSelector `json:"nodeSelector,omitempty"`
+}
+
 // Current state of the StorageClass.
 type LocalStorageClassStatus struct {
 	// StorageClass current state. Possible values:
@@ -143,7 +176,7 @@ type LocalStorageClassStatus struct {
 	// +listType=map
 	// +listMapKey=type
 	// +crd-enricher:unset:items.description
-	// +crd-enricher:raw:items.properties.type.description="Condition type. `Ready` is `True` once the StorageClass is in place and the LVMVolumeGroups resolve, and `False` when a reconcile pass failed (`reason: ReconcileFailed`) or the resource is being deleted (`reason: Deleting`), and `False` with `reason: InUse` while deleting or recreating the StorageClass waits for the volumes and unbound PersistentVolumeClaims listed in the message. A class with LVMVolumeGroups on nodes without the module's CSI node stays `True` with `reason: LVMVolumeGroupsOutsideCSINodes` and the groups listed in the message: volumes cannot be used on those groups. Until the controller's first pass over the resource the condition is absent rather than `Unknown`."
+	// +crd-enricher:raw:items.properties.type.description="Condition type. `Ready` is `True` once the StorageClass is in place and the LVMVolumeGroups resolve, and `False` when a reconcile pass failed (`reason: ReconcileFailed`) or the resource is being deleted (`reason: Deleting`), and `False` with `reason: InUse` while deleting or recreating the StorageClass waits for the volumes and unbound PersistentVolumeClaims listed in the message. A class with LVMVolumeGroups on nodes without the module's CSI node stays `True` with `reason: LVMVolumeGroupsOutsideCSINodes` and the groups listed in the message: volumes cannot be used on those groups. A class with `fileDevices` is `False` with `reason: Pending` until one of its LVMVolumeGroups is Ready, and stays `True` with `reason: LVMVolumeGroupsOutsideSelector` (groups on nodes it no longer selects) or `reason: NodesOutsideDataNodes` (selected nodes that do not run the module), named in the message. Until the controller's first pass over the resource the condition is absent rather than `Unknown`."
 	// +crd-enricher:raw:items.properties.status.description=Current status of the condition.
 	// +crd-enricher:raw:items.properties.observedGeneration.description=The value of `metadata.generation` this condition was set against.
 	// +crd-enricher:raw:items.properties.lastTransitionTime.description="Timestamp of the last status transition for this condition. It is not bumped\nwhen only the reason or the message changes."
@@ -167,6 +200,17 @@ type LocalStorageClassStatus struct {
 	// +crd-enricher:raw:properties.freeByAllocationLimit.description="Space new volumes can still be given: the pool size times `allocationLimit` less the allocated size, summed over the pools, a pool past its limit counting as zero."
 	// +crd-enricher:raw:properties.updatedAt.description="When the figures were written."
 	Capacity *LocalStorageClassCapacity `json:"capacity,omitempty"`
+
+	// Name of the LVMVolumeGroupSet the controller keeps for a class with `fileDevices`.
+	// +optional
+	LVMVolumeGroupSetName string `json:"lvmVolumeGroupSetName,omitempty"`
+
+	// The LVMVolumeGroups new volumes of a class with `fileDevices` go to: the Ready groups of its LVMVolumeGroupSet on
+	// nodes the class still selects. The StorageClass of such a class refers to the class instead of listing them, and
+	// the scheduler and the CSI driver read the list from here. Existing volumes do not depend on it.
+	// +optional
+	// +kubebuilder:validation:MaxItems=1024
+	LVMVolumeGroups []LocalStorageClassLVG `json:"lvmVolumeGroups,omitempty"`
 }
 
 // Thin pool space of a LocalStorageClass.

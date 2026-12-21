@@ -519,6 +519,33 @@ func ExpandLVMLogicalVolume(ctx context.Context, kc client.Client, llv *snc.LVML
 	return kc.Update(ctx, llv)
 }
 
+// LVMVolumeGroupsOfLocalStorageClass returns status.lvmVolumeGroups of the
+// LocalStorageClass name in the form of the lvm-volume-groups StorageClass
+// parameter, or "" when it lists none.
+func LVMVolumeGroupsOfLocalStorageClass(ctx context.Context, kc client.Client, name string) (string, error) {
+	lsc := &slv.LocalStorageClass{}
+	if err := kc.Get(ctx, client.ObjectKey{Name: name}, lsc); err != nil {
+		return "", err
+	}
+	if lsc.Status == nil || len(lsc.Status.LVMVolumeGroups) == 0 {
+		return "", nil
+	}
+	list := make(LVMVolumeGroups, 0, len(lsc.Status.LVMVolumeGroups))
+	for _, g := range lsc.Status.LVMVolumeGroups {
+		var lvg VolumeGroup
+		lvg.Name = g.Name
+		if g.Thin != nil {
+			lvg.Thin.PoolName = g.Thin.PoolName
+		}
+		list = append(list, lvg)
+	}
+	out, err := yaml.Marshal(list)
+	if err != nil {
+		return "", err
+	}
+	return string(out), nil
+}
+
 func GetStorageClassLVGsAndParameters(
 	ctx context.Context,
 	kc client.Client,

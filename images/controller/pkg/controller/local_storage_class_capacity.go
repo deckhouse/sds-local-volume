@@ -43,13 +43,12 @@ const (
 )
 
 func computeLocalStorageClassCapacity(lsc *slv.LocalStorageClass, lvgList *snc.LVMVolumeGroupList) (*slv.LocalStorageClassCapacity, error) {
-	if lsc.Spec.LVM == nil || lsc.Spec.LVM.Type != LVMThinType {
-		return nil, nil
-	}
-
-	resolved, err := resolveEffectiveLVGs(lsc, lvgList)
+	resolved, thin, err := classLVGs(lsc, lvgList)
 	if err != nil {
 		return nil, err
+	}
+	if !thin {
+		return nil, nil
 	}
 
 	lvgs := make(map[string]*snc.LVMVolumeGroup, len(lvgList.Items))

@@ -1,0 +1,102 @@
+{{- /* The LVMVolumeGroupSet a LocalStorageClass with spec.fileDevices keeps, and the
+       groups it creates, follow the class: the controller brings a hand-edited set
+       back. It cannot bring back a larger sizeLimit, since a file device does not
+       shrink and sds-node-configurator refuses the smaller value. So the fields the
+       class decides are changed through the class only, and the policies below
+       refuse them to everyone else.
+
+       Exempt: this module's controller, which writes the set; sds-node-configurator's
+       controller, which copies the template onto the groups; its agent, which
+       writes the groups back whole; Deckhouse and dhctl, as for the StorageClass
+       guard. Taking a group out of its class is the controller's too: it does so
+       when the class is deleted and the group still holds volumes. */ -}}
+{{- $exempt := list
+  (printf "system:serviceaccount:d8-%s:controller" .Chart.Name)
+  "system:serviceaccount:d8-sds-node-configurator:controller"
+  "system:serviceaccount:d8-sds-node-configurator:agent"
+  "system:serviceaccount:d8-system:deckhouse"
+  "dhctl" }}
+{{- $label := "storage.deckhouse.io/local-storage-class-uid" }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: d8-{{ .Chart.Name }}-file-devices-set-guard
+  {{- include "helm_lib_module_labels" (list .) | nindent 2 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["storage.deckhouse.io"]
+        apiVersions: ["*"]
+        operations: ["UPDATE"]
+        resources: ["lvmvolumegroupsets"]
+        scope: Cluster
+  matchConditions:
+    - name: class-set
+      expression: >-
+        has(oldObject.metadata.labels) && {{ $label | quote }} in oldObject.metadata.labels
+    - name: non-exempt-user
+      expression: >-
+        !(request.userInfo.username in {{ $exempt | toJson }})
+  validations:
+    - expression: >-
+        object.spec == oldObject.spec &&
+        has(object.metadata.labels) && {{ $label | quote }} in object.metadata.labels &&
+        object.metadata.labels[{{ $label | quote }}] == oldObject.metadata.labels[{{ $label | quote }}]
+      messageExpression: >-
+        "The LVMVolumeGroupSet " + object.metadata.name + " is kept by a LocalStorageClass; change its spec.fileDevices instead."
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: d8-{{ .Chart.Name }}-file-devices-set-guard
+  {{- include "helm_lib_module_labels" (list .) | nindent 2 }}
+spec:
+  policyName: d8-{{ .Chart.Name }}-file-devices-set-guard
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: d8-{{ .Chart.Name }}-file-devices-group-guard
+  {{- include "helm_lib_module_labels" (list .) | nindent 2 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["storage.deckhouse.io"]
+        apiVersions: ["*"]
+        operations: ["UPDATE"]
+        resources: ["lvmvolumegroups"]
+        scope: Cluster
+  matchConditions:
+    - name: class-group
+      expression: >-
+        has(oldObject.metadata.labels) && {{ $label | quote }} in oldObject.metadata.labels
+    - name: non-exempt-user
+      expression: >-
+        !(request.userInfo.username in {{ $exempt | toJson }})
+  validations:
+    - expression: >-
+        has(object.metadata.labels) && {{ $label | quote }} in object.metadata.labels &&
+        object.metadata.labels[{{ $label | quote }}] == oldObject.metadata.labels[{{ $label | quote }}] &&
+        has(object.spec.fileDevices) == has(oldObject.spec.fileDevices) &&
+        (!has(object.spec.fileDevices) ||
+          (size(object.spec.fileDevices) == size(oldObject.spec.fileDevices) &&
+           object.spec.fileDevices.all(f, oldObject.spec.fileDevices.exists(o, o.name == f.name &&
+             (has(o.sizeLimit) ? o.sizeLimit : "") == (has(f.sizeLimit) ? f.sizeLimit : "") &&
+             (has(o.allocation) ? o.allocation : "") == (has(f.allocation) ? f.allocation : "")))))
+      messageExpression: >-
+        "The file devices of the LVMVolumeGroup " + object.metadata.name + " are kept by a LocalStorageClass; change its spec.fileDevices instead."
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: d8-{{ .Chart.Name }}-file-devices-group-guard
+  {{- include "helm_lib_module_labels" (list .) | nindent 2 }}
+spec:
+  policyName: d8-{{ .Chart.Name }}-file-devices-group-guard
+  validationActions: [Deny]

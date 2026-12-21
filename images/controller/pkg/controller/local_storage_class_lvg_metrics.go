@@ -56,14 +56,10 @@ func LocalStorageClassLVGs(reader client.Reader) func(context.Context) ([]monito
 		var entries []monitoring.LocalStorageClassLVG
 		for i := range lscList.Items {
 			lsc := &lscList.Items[i]
-			if lsc.Spec.LVM == nil {
-				continue
-			}
-			resolved, err := resolveEffectiveLVGs(lsc, lvgList)
+			resolved, thin, err := classLVGs(lsc, lvgList)
 			if err != nil {
 				continue
 			}
-			thin := lsc.Spec.LVM.Type == LVMThinType
 			for _, lvg := range resolved {
 				entry := monitoring.LocalStorageClassLVG{
 					StorageClass:   lsc.Name,

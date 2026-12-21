@@ -538,6 +538,38 @@ The node itself will have the `storage.deckhouse.io/sds-local-volume-need-manual
 
 You can now create PVCs, specifying the StorageClass named `local-storage-class`.
 
+## Storage on file devices without disks
+
+When the nodes have no spare disks, a LocalStorageClass can keep its storage in a file on the node's filesystem. Only `spec.fileDevices` is needed — no LVMVolumeGroup or LVMVolumeGroupSet:
+
+```shell
+d8 k apply -f - <<EOF
+apiVersion: storage.deckhouse.io/v1alpha1
+kind: LocalStorageClass
+metadata:
+  name: local-file
+spec:
+  reclaimPolicy: Delete
+  volumeBindingMode: WaitForFirstConsumer
+  fileDevices:
+    sizeLimit: 40%
+    nodeSelector:
+      matchLabels:
+        node-role.kubernetes.io/worker: ""
+EOF
+```
+
+- `sizeLimit` is the most the file may take on the filesystem of each node: a share (`40%`) or a size (`200Gi`). The file starts small (4Gi by default) and grows as the volumes fill it, never into the free-space reserve of sds-node-configurator (`fileDevicesMinFreeSpacePercent`). It can only be increased.
+- `nodeSelector` picks the nodes; only the nodes of the module (`dataNodes`) are used. Without it, every node of the module gets storage.
+
+The controller creates an LVMVolumeGroupSet named `lsc-<id>` (in `status.lvmVolumeGroupSetName`), which creates an LVMVolumeGroup with a thin pool on a file device on every selected node, and a StorageClass that refers to the class. The LVMVolumeGroups new volumes go to are in `status.lvmVolumeGroups` and follow the nodes: a node that starts matching the selector gets storage, and new volumes can be placed on it, even when the class already has volumes. The class is `Ready` once one of its LVMVolumeGroups is.
+
+A node that stops matching the selector keeps its LVMVolumeGroup and its volumes; new volumes do not go there, and the `Ready` condition names it (`LVMVolumeGroupsOutsideSelector`).
+
+When the class is deleted (once no PersistentVolume or unbound PersistentVolumeClaim uses its StorageClass), the controller deletes the StorageClass and the LVMVolumeGroupSet, deletes the LVMVolumeGroups that hold no volumes — their files are removed — and lets go of the ones that still hold the data of `Retain` volumes: their class labels are removed, the annotations `storage.deckhouse.io/local-storage-class-name` and `storage.deckhouse.io/local-storage-class-uid` say whose they were, and they are left for the administrator.
+
+For thick volumes, disks mixed with files, several file devices or another directory, describe an LVMVolumeGroupSet with `fileDevices` yourself and use a LocalStorageClass with `spec.lvm`. Several classes with file devices on one node share its filesystem; one such class per node is recommended.
+
 ## Checking dependent LVMVolumeGroup resources on a node
 
 Follow these steps:

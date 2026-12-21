@@ -27,6 +27,7 @@ import (
 	storagev1 "k8s.io/api/storage/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/deckhouse/sds-common-lib/fsreserve"
@@ -98,8 +99,12 @@ func LSCValidate(log logger.Logger) kwhvalidating.ValidatorFunc {
 			}
 		}
 
+		if lsc.Spec.FileDevices != nil {
+			return validateFileDevicesClass(ctx, log, cl, lsc, warnings)
+		}
+
 		if lsc.Spec.LVM == nil {
-			errMsg := fmt.Sprintf("LocalStorageClass %s has no spec.lvm configured", lsc.Name)
+			errMsg := fmt.Sprintf("LocalStorageClass %s has no spec.lvm or spec.fileDevices configured", lsc.Name)
 			log.Info(errMsg)
 			return &kwhvalidating.ValidatorResult{Valid: false, Message: errMsg}, nil
 		}
@@ -244,4 +249,44 @@ func lvgsOnNodesWithoutCSI(lvgs []snc.LVMVolumeGroup, names []string, csiNodes [
 	}
 	slices.Sort(outside)
 	return outside
+}
+
+// validateFileDevicesClass checks a class with fileDevices. The controller
+// creates its LVMVolumeGroups, so there are none to look up; what can be wrong
+// at admission is the nodeSelector, and a selector that matches no node of the
+// module creates nothing, which is worth a warning.
+func validateFileDevicesClass(ctx context.Context, log logger.Logger, cl client.Client, lsc *slv.LocalStorageClass, warnings []string) (*kwhvalidating.ValidatorResult, error) {
+	if lsc.Spec.LVM != nil {
+		errMsg := "Exactly one of spec.lvm or spec.fileDevices must be set"
+		log.Info(errMsg)
+		return &kwhvalidating.ValidatorResult{Valid: false, Message: errMsg}, nil
+	}
+	sel := labels.Everything()
+	if ns := lsc.Spec.FileDevices.NodeSelector; ns != nil {
+		parsed, err := metav1.LabelSelectorAsSelector(ns)
+		if err != nil {
+			errMsg := fmt.Sprintf("Invalid spec.fileDevices.nodeSelector: %s", err.Error())
+			log.Info(errMsg)
+			return &kwhvalidating.ValidatorResult{Valid: false, Message: errMsg}, nil
+		}
+		sel = parsed
+	}
+
+	nodes := &corev1.NodeList{}
+	if err := cl.List(ctx, nodes, client.MatchingLabels{slv.CSINodeLabel: ""}); err != nil {
+		log.Error("unable to list the nodes running the CSI node", logger.Err(err))
+		warnings = append(warnings, "could not check which nodes of sds-local-volume spec.fileDevices.nodeSelector selects")
+		return &kwhvalidating.ValidatorResult{Valid: true, Warnings: warnings}, nil
+	}
+	matched := false
+	for _, n := range nodes.Items {
+		if sel.Matches(labels.Set(n.Labels)) {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		warnings = append(warnings, "spec.fileDevices.nodeSelector selects no node of sds-local-volume (spec.settings.dataNodes.nodeSelector of the module): no storage is created until one matches")
+	}
+	return &kwhvalidating.ValidatorResult{Valid: true, Warnings: warnings}, nil
 }

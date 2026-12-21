@@ -30,6 +30,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 
 	"github.com/deckhouse/sds-common-lib/logger"
+	slv "github.com/deckhouse/sds-local-volume/api/v1alpha1"
 	"github.com/deckhouse/sds-local-volume/images/sds-local-volume-csi/internal"
 	"github.com/deckhouse/sds-local-volume/images/sds-local-volume-csi/pkg/utils"
 	"github.com/deckhouse/sds-local-volume/lib/go/common/pkg/feature"
@@ -164,13 +165,37 @@ func (d *Driver) CreateVolume(ctx context.Context, request *csi.CreateVolumeRequ
 	LvmType := request.Parameters[internal.LvmTypeKey]
 	log.Info("storage class LVM type", "lvmType", LvmType)
 
-	if len(request.Parameters[internal.LVMVolumeGroupKey]) == 0 {
+	lvgsParam := request.Parameters[internal.LVMVolumeGroupKey]
+	if className := request.Parameters[slv.StorageClassLocalStorageClassParameter]; className != "" {
+		// The groups of such a class change between two calls for the same
+		// volume (a node joins, another leaves the selector), so a repeated
+		// CreateVolume must answer with where the volume is, not with where a
+		// new one would go now.
+		if resp, done, err := d.existingVolume(ctx, log, request); done {
+			return resp, err
+		}
+
+		// A StorageClass of a class with fileDevices names the class: its
+		// groups change as nodes come and go, and are in the class status.
+		var err error
+		lvgsParam, err = utils.LVMVolumeGroupsOfLocalStorageClass(ctx, d.cl, className)
+		if err != nil {
+			log.Error("unable to read the LVMVolumeGroups of the LocalStorageClass", logger.Err(err), slog.String("localStorageClass", className))
+			return nil, status.Errorf(codes.Unavailable, "unable to read the LVMVolumeGroups of the LocalStorageClass %s: %v", className, err)
+		}
+		if lvgsParam == "" {
+			log.Warn("the LocalStorageClass has no Ready LVMVolumeGroups yet", slog.String("localStorageClass", className))
+			return nil, status.Errorf(codes.Unavailable, "the LocalStorageClass %s has no Ready LVMVolumeGroups yet", className)
+		}
+	}
+
+	if len(lvgsParam) == 0 {
 		err := errors.New("no LVMVolumeGroups specified in a storage class's parameters")
 		log.Error("no LVMVolumeGroups were found for the request", logger.Err(err), slog.String("request", request.String()))
 		return nil, status.Errorf(codes.InvalidArgument, "no LVMVolumeGroups specified in a storage class's parameters")
 	}
 
-	storageClassLVGs, storageClassLVGParametersMap, err := utils.GetStorageClassLVGsAndParameters(ctx, d.cl, log, request.Parameters[internal.LVMVolumeGroupKey])
+	storageClassLVGs, storageClassLVGParametersMap, err := utils.GetStorageClassLVGsAndParameters(ctx, d.cl, log, lvgsParam)
 	if err != nil {
 		log.Error("unable to get the storage class LVMVolumeGroups", logger.Err(err))
 		return nil, status.Errorf(codes.Internal, "error during GetStorageClassLVGs")
@@ -375,6 +400,13 @@ func (d *Driver) CreateVolume(ctx context.Context, request *csi.CreateVolumeRequ
 	if err != nil {
 		if kerrors.IsAlreadyExists(err) {
 			log.Info("the LVMLogicalVolume already exists, skipping creation", "llvName", llvName)
+			// A concurrent call for the same volume of a class with fileDevices
+			// may have placed it elsewhere: answer from where it is.
+			if request.Parameters[slv.StorageClassLocalStorageClassParameter] != "" {
+				if resp, done, err := d.existingVolume(ctx, log, request); done {
+					return resp, err
+				}
+			}
 		} else {
 			log.Error("unable to create the LVMLogicalVolume", logger.Err(err), slog.String("llvName", llvName))
 			return nil, errOnLVG(selectedLVG, err)
@@ -431,6 +463,107 @@ func (d *Driver) CreateVolume(ctx context.Context, request *csi.CreateVolumeRequ
 			},
 		},
 	}, nil
+}
+
+// existingVolume answers a repeated CreateVolume whose LVMLogicalVolume an
+// earlier call created: from that volume, its LVMVolumeGroup and its node.
+// done is false when there is no such volume yet.
+func (d *Driver) existingVolume(ctx context.Context, log logger.Logger, request *csi.CreateVolumeRequest) (*csi.CreateVolumeResponse, bool, error) {
+	llv, err := utils.GetLVMLogicalVolume(ctx, d.cl, request.Name, "")
+	if kerrors.IsNotFound(err) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, true, status.Errorf(codes.Internal, "unable to get the LVMLogicalVolume %s: %v", request.Name, err)
+	}
+	if llv.DeletionTimestamp != nil {
+		return nil, true, status.Errorf(codes.Unavailable, "the LVMLogicalVolume %s of an earlier attempt is being deleted", request.Name)
+	}
+	lvg, err := utils.GetLVMVolumeGroup(ctx, d.cl, llv.Spec.LVMVolumeGroupName)
+	if err != nil {
+		return nil, true, status.Errorf(codes.Internal, "unable to get the LVMVolumeGroup %s of the LVMLogicalVolume %s: %v", llv.Spec.LVMVolumeGroupName, request.Name, err)
+	}
+	size, err := resource.ParseQuantity(llv.Spec.Size)
+	if err != nil {
+		return nil, true, status.Errorf(codes.Internal, "the size %q of the LVMLogicalVolume %s: %v", llv.Spec.Size, request.Name, err)
+	}
+	if err := sameVolumeRequest(request, llv, size, lvg.Spec.Local.NodeName); err != nil {
+		return nil, true, status.Errorf(codes.AlreadyExists, "the volume %s exists and does not match the request: %v", request.Name, err)
+	}
+	log.Info("the LVMLogicalVolume exists from an earlier call, answering from it", "lvg", lvg.Name, "node", lvg.Spec.Local.NodeName)
+
+	created, _, err := utils.WaitForStatusUpdate(ctx, d.cl, log, request.Name, "", size, utils.SafeExtentSize(lvg.Status.ExtentSize))
+	if err != nil {
+		return nil, true, errOnLVG(lvg, err)
+	}
+	capacityBytes, _ := resolveCapacityBytes(created, size)
+
+	volumeCtx := make(map[string]string, len(request.Parameters)+3)
+	for k, v := range request.Parameters {
+		volumeCtx[k] = v
+	}
+	volumeCtx[internal.SubPath] = request.Name
+	volumeCtx[internal.VGNameKey] = lvg.Spec.ActualVGNameOnTheNode
+	volumeCtx[internal.ThinPoolNameKey] = ""
+	if llv.Spec.Thin != nil {
+		volumeCtx[internal.ThinPoolNameKey] = llv.Spec.Thin.PoolName
+	}
+	return &csi.CreateVolumeResponse{
+		Volume: &csi.Volume{
+			CapacityBytes: capacityBytes,
+			VolumeId:      request.Name,
+			VolumeContext: volumeCtx,
+			ContentSource: request.VolumeContentSource,
+			AccessibleTopology: []*csi.Topology{
+				{Segments: map[string]string{internal.TopologyKey: lvg.Spec.Local.NodeName}},
+			},
+		},
+	}, true, nil
+}
+
+// sameVolumeRequest checks that the existing volume llv of size satisfies
+// request: a CreateVolume for an existing name succeeds only for a compatible
+// request.
+func sameVolumeRequest(request *csi.CreateVolumeRequest, llv *v1alpha1.LVMLogicalVolume, size resource.Quantity, node string) error {
+	// The volume has to be where the request allows; where it prefers does not
+	// matter.
+	if requisite := request.GetAccessibilityRequirements().GetRequisite(); len(requisite) > 0 {
+		allowed := false
+		for _, top := range requisite {
+			if top.GetSegments()[internal.TopologyKey] == node {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return fmt.Errorf("it is on the node %s, which the request does not allow", node)
+		}
+	}
+	if r := request.GetCapacityRange(); r != nil {
+		if req := r.GetRequiredBytes(); req > 0 && size.Value() < req {
+			return fmt.Errorf("it is %s, %d bytes are required", size.String(), req)
+		}
+		if lim := r.GetLimitBytes(); lim > 0 && size.Value() > lim {
+			return fmt.Errorf("it is %s, at most %d bytes are allowed", size.String(), lim)
+		}
+	}
+	var wantKind, wantName string
+	if src := request.GetVolumeContentSource(); src != nil {
+		switch s := src.Type.(type) {
+		case *csi.VolumeContentSource_Snapshot:
+			wantKind, wantName = sourceVolumeKindSnapshot, s.Snapshot.GetSnapshotId()
+		case *csi.VolumeContentSource_Volume:
+			wantKind, wantName = sourceVolumeKindVolume, s.Volume.GetVolumeId()
+		}
+	}
+	var haveKind, haveName string
+	if llv.Spec.Source != nil {
+		haveKind, haveName = llv.Spec.Source.Kind, llv.Spec.Source.Name
+	}
+	if haveKind != wantKind || haveName != wantName {
+		return fmt.Errorf("it was created from %q %q, the request is for %q %q", haveKind, haveName, wantKind, wantName)
+	}
+	return nil
 }
 
 func (d *Driver) DeleteVolume(ctx context.Context, request *csi.DeleteVolumeRequest) (*csi.DeleteVolumeResponse, error) {

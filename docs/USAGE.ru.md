@@ -538,6 +538,38 @@ d8 k annotate storageclasses.storage.k8s.io <storageClassName> storageclass.kube
 
 Теперь можно создавать PVC, указывая StorageClass с именем `local-storage-class`.
 
+## Хранилище на файловых устройствах без дисков
+
+Если на узлах нет свободных дисков, LocalStorageClass может держать хранилище в файле на файловой системе узла. Нужен только блок `spec.fileDevices` — без LVMVolumeGroup и LVMVolumeGroupSet:
+
+```shell
+d8 k apply -f - <<EOF
+apiVersion: storage.deckhouse.io/v1alpha1
+kind: LocalStorageClass
+metadata:
+  name: local-file
+spec:
+  reclaimPolicy: Delete
+  volumeBindingMode: WaitForFirstConsumer
+  fileDevices:
+    sizeLimit: 40%
+    nodeSelector:
+      matchLabels:
+        node-role.kubernetes.io/worker: ""
+EOF
+```
+
+- `sizeLimit` — сколько файл может занять на файловой системе каждого узла: доля (`40%`) или размер (`200Gi`). Файл создаётся небольшим (по умолчанию 4Gi) и растёт по мере заполнения томами, никогда не заходя в резерв свободного места sds-node-configurator (`fileDevicesMinFreeSpacePercent`). Значение можно только увеличивать.
+- `nodeSelector` выбирает узлы; используются только узлы модуля (`dataNodes`). Если не задан, хранилище получают все узлы модуля.
+
+Контроллер создаёт LVMVolumeGroupSet с именем `lsc-<id>` (оно в `status.lvmVolumeGroupSetName`), который на каждом выбранном узле создаёт LVMVolumeGroup с thin pool на файловом устройстве, и StorageClass со ссылкой на класс. LVMVolumeGroups для новых томов перечислены в `status.lvmVolumeGroups` и следуют за узлами: узел, который начал подходить под селектор, получает хранилище, и новые тома могут размещаться на нём, даже если у класса уже есть тома. Класс готов (`Ready`), когда готова хотя бы одна его LVMVolumeGroup.
+
+Узел, переставший подходить под селектор, сохраняет свою LVMVolumeGroup и тома; новые тома туда не попадают, а условие `Ready` его называет (`LVMVolumeGroupsOutsideSelector`).
+
+При удалении класса (когда его StorageClass не использует ни один PersistentVolume и ни один несвязанный PersistentVolumeClaim) контроллер удаляет StorageClass и LVMVolumeGroupSet, удаляет LVMVolumeGroups без томов — их файлы удаляются — и отвязывает те, в которых остались данные томов с `Retain`: с них снимаются метки класса, аннотации `storage.deckhouse.io/local-storage-class-name` и `storage.deckhouse.io/local-storage-class-uid` сообщают, чьи они были, а дальше ими распоряжается администратор.
+
+Для thick-томов, сочетания дисков с файлами, нескольких файловых устройств или другого каталога опишите LVMVolumeGroupSet с `fileDevices` сами и используйте LocalStorageClass со `spec.lvm`. Несколько классов с файловыми устройствами на одном узле делят его файловую систему; рекомендуется один такой класс на узел.
+
 ## Проверка зависимых ресурсов LVMVolumeGroup на узле
 
 Выполните следующие шаги:

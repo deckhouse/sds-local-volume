@@ -133,3 +133,31 @@ func TestLocalStorageClassDeepCopyIsolatesCapacity(t *testing.T) {
 		t.Errorf("freeOnDisk is aliased: %s", orig.Status.Capacity.FreeOnDisk.String())
 	}
 }
+
+func TestLocalStorageClassDeepCopyIsolatesFileDevices(t *testing.T) {
+	orig := &LocalStorageClass{
+		Spec: LocalStorageClassSpec{FileDevices: &LocalStorageClassFileDevicesSpec{
+			SizeLimit:    "40%",
+			NodeSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"role": "worker"}},
+		}},
+		Status: &LocalStorageClassStatus{
+			LVMVolumeGroupSetName: "lsc-3fa9c0d27e",
+			LVMVolumeGroups:       []LocalStorageClassLVG{{Name: "lsc-3fa9c0d27e-0", Thin: &LocalStorageClassLVMThinPoolSpec{PoolName: "data"}}},
+		},
+	}
+
+	cp := orig.DeepCopy()
+	if cp.Spec.FileDevices == orig.Spec.FileDevices || cp.Spec.FileDevices.NodeSelector == orig.Spec.FileDevices.NodeSelector {
+		t.Fatal("fileDevices is shared with the original")
+	}
+	cp.Spec.FileDevices.NodeSelector.MatchLabels["role"] = "master"
+	cp.Status.LVMVolumeGroups[0].Thin.PoolName = "other"
+	cp.Status.LVMVolumeGroups[0].Name = "other"
+
+	if orig.Spec.FileDevices.NodeSelector.MatchLabels["role"] != "worker" {
+		t.Error("fileDevices.nodeSelector is aliased")
+	}
+	if orig.Status.LVMVolumeGroups[0].Name != "lsc-3fa9c0d27e-0" || orig.Status.LVMVolumeGroups[0].Thin.PoolName != "data" {
+		t.Error("status.lvmVolumeGroups is aliased")
+	}
+}

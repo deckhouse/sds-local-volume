@@ -88,7 +88,7 @@ var _ = BeforeSuite(func() {
 		CRDDirectoryPaths: []string{
 			// The module's own CRDs (LocalStorageClass).
 			filepath.Join("..", "..", "..", "..", "crds"),
-			// The LVMVolumeGroup, LVMLogicalVolume and LVMLogicalVolumeSnapshot CRDs
+			// The LVMVolumeGroup, LVMVolumeGroupSet, LVMLogicalVolume and LVMLogicalVolumeSnapshot CRDs
 			// from sds-node-configurator, vendored as fixtures so the suite does not
 			// depend on a sibling checkout.
 			filepath.Join("crds"),
