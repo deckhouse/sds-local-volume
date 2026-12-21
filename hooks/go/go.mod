@@ -4,6 +4,7 @@ go 1.27.5
 
 require (
 	github.com/deckhouse/sds-common-lib v0.32.0
+	github.com/deckhouse/deckhouse/pkg/log v0.3.0
 	github.com/deckhouse/module-sdk v0.14.2
 	github.com/kubernetes-csi/external-snapshotter/client/v8 v8.7.0
 	github.com/stretchr/testify v1.12.1
@@ -21,7 +22,6 @@ require (
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/cloudflare/cfssl v1.6.5 // indirect
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
-	github.com/deckhouse/deckhouse/pkg/log v0.3.0 // indirect
 	github.com/docker/cli v29.7.2+incompatible // indirect
 	github.com/docker/docker-credential-helpers v0.9.5 // indirect
 	github.com/emicklei/go-restful/v3 v3.13.0 // indirect

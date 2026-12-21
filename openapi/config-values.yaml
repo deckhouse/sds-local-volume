@@ -55,7 +55,7 @@ properties:
 
           By default (`kubernetes.io/os: linux`), it runs on every Linux node. A custom value replaces the default one and is not merged with it.
 
-          Disabling the module removes its node label and CSI topology label without moving data. The `sds-node-configurator` agent remains scheduled on the node only if the `sds-replicated-volume` or `sds-elastic` node label still selects it.
+          Disabling the module removes its node label and CSI topology label without moving data. On a node that still hosts an `LVMVolumeGroup`, the module keeps its `storage.deckhouse.io/sds-local-volume-node` label: only the `sds-node-configurator` agent removes an `LVMVolumeGroup` and its `LVMLogicalVolume`s, and the label may be what keeps the agent on the node. Remove it with `d8 k label node <node-name> storage.deckhouse.io/sds-local-volume-node-` once they are cleaned up. On other nodes, the `sds-node-configurator` agent remains scheduled only if the `sds-replicated-volume` or `sds-elastic` node label still selects it.
 
           **Caution!** Changing this parameter does not result in data redistribution. If node with data no longer matches the `nodeSelector`, data on that node will become inaccessible.
   storageClassLabelIgnoredPrefixes:
