@@ -10,7 +10,7 @@ require (
 	github.com/deckhouse/sds-node-configurator/api v0.0.0-20261221165144-36e857391b39
 	github.com/deckhouse/deckhouse/pkg/metrics-storage v0.4.0
 	github.com/onsi/ginkgo/v2 v2.39.1
-	github.com/onsi/gomega v1.47.1
+	github.com/onsi/gomega v1.47.2
 	github.com/prometheus/client_golang v1.25.0
 	github.com/stretchr/testify v1.12.1
 	k8s.io/api v0.37.4
