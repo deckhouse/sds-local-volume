@@ -1,3 +1,5 @@
+.gitlab
+Taskfile.fuzz.yml
 .gitlab-ci.yml
 *.md
 .release-notes
