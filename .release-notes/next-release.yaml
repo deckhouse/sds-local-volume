@@ -1,3 +1,6 @@
 date: "2026-xx-xx"
 summary: ""
 highlights: []
+
+fixes:
+  - "A volume or a snapshot whose creation timed out is kept, and the next attempt continues from it. In a class with `volumeBindingMode: Immediate` such a retry could choose another node and create a PersistentVolume that pointed to a node without the volume."

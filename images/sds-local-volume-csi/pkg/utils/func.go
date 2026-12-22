@@ -149,6 +149,15 @@ func removeLLVSFinalizerIfExist(ctx context.Context, kc client.Client, log logge
 	return false, fmt.Errorf("after %d attempts of removing finalizer %s from LVMLogicalVolumeSnapshot %s, last error: %w", KubernetesAPIRequestLimit, finalizer, llvs.Name, nil)
 }
 
+// ErrLLVFailed and ErrLLVSFailed mean that the node reported the Failed phase for
+// an object it has never created. The phase alone does not say that: the agent
+// also sets it when it fails to extend a volume that holds data. The size in the
+// status is written on the first success and stays, so it tells the two apart.
+var (
+	ErrLLVFailed  = errors.New("failed to create the logical volume of LVMLogicalVolume")
+	ErrLLVSFailed = errors.New("failed to create LVM logical volume on node for LVMLogicalVolumeSnapshot")
+)
+
 func WaitForLLVSStatusUpdate(
 	ctx context.Context,
 	kc client.Client,
@@ -184,7 +193,10 @@ func WaitForLLVSStatusUpdate(
 			}
 
 			if llvs.Status.Phase == LLVSStatusFailed {
-				return attemptCounter, fmt.Errorf("failed to create LVM logical volume on node for LVMLogicalVolumeSnapshot %s, reason: %s", lvmLogicalVolumeSnapshotName, llvs.Status.Reason)
+				if !llvs.Status.Size.IsZero() {
+					return attemptCounter, fmt.Errorf("LVMLogicalVolumeSnapshot %s exists and is in the Failed phase, reason: %s", lvmLogicalVolumeSnapshotName, llvs.Status.Reason)
+				}
+				return attemptCounter, fmt.Errorf("%w %s, reason: %s", ErrLLVSFailed, lvmLogicalVolumeSnapshotName, llvs.Status.Reason)
 			}
 
 			if llvs.Status.Phase == LLVSStatusCreated {
@@ -306,6 +318,53 @@ func DeleteLVMLogicalVolume(ctx context.Context, kc client.Client, log logger.Lo
 	return err
 }
 
+// NeverCreated reports that the node failed to create the volume and has not
+// created it since (see ErrLLVFailed).
+func NeverCreated(llv *snc.LVMLogicalVolume) bool {
+	return llv.Status != nil && llv.Status.Phase == LLVStatusFailed && llv.Status.ActualSize.IsZero()
+}
+
+// RollbackLVMLogicalVolume deletes a volume the node failed to create. The agent
+// keeps retrying a failed creation, so the volume can come to life at any moment:
+// the deletion is bound to the very revision that was checked, and the finalizer
+// is removed only after the API server has accepted it.
+func RollbackLVMLogicalVolume(ctx context.Context, kc client.Client, log logger.Logger, name, volumeCleanup string) error {
+	llv, err := GetLVMLogicalVolume(ctx, kc, name, "")
+	if kerrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("get LVMLogicalVolume %s: %w", name, err)
+	}
+	if !NeverCreated(llv) {
+		return fmt.Errorf("LVMLogicalVolume %s is no longer a failed creation", name)
+	}
+
+	if llv.DeletionTimestamp == nil {
+		if volumeCleanup != "" {
+			llv.Spec.VolumeCleanup = &volumeCleanup
+		} else {
+			llv.Spec.VolumeCleanup = nil
+		}
+		if err := kc.Update(ctx, llv); err != nil {
+			return fmt.Errorf("update LVMLogicalVolume %s: %w", name, err)
+		}
+		// The update returns the stored object, a status written in between included.
+		if !NeverCreated(llv) {
+			return fmt.Errorf("LVMLogicalVolume %s is no longer a failed creation", name)
+		}
+		err := kc.Delete(ctx, llv, client.Preconditions{UID: &llv.UID, ResourceVersion: &llv.ResourceVersion})
+		if err != nil && !kerrors.IsNotFound(err) {
+			return fmt.Errorf("delete LVMLogicalVolume %s: %w", name, err)
+		}
+	}
+
+	if _, err := removeLLVFinalizerIfExist(ctx, kc, log, llv, SDSLocalVolumeCSIFinalizer); err != nil && !kerrors.IsNotFound(err) {
+		return fmt.Errorf("remove the finalizer from LVMLogicalVolume %s: %w", name, err)
+	}
+	return nil
+}
+
 // WaitForStatusUpdate polls the LVMLogicalVolume until the node agent reports it
 // Created with an ActualSize that covers the extent-aligned llvSize, and returns
 // that very object. Callers need the resulting size, so returning the resource
@@ -347,7 +406,10 @@ func WaitForStatusUpdate(ctx context.Context, kc client.Client, log logger.Logge
 			}
 
 			if llv.Status.Phase == LLVStatusFailed {
-				return nil, attemptCounter, fmt.Errorf("failed to create the logical volume of LVMLogicalVolume %s, reason: %s", lvmLogicalVolumeName, llv.Status.Reason)
+				if !llv.Status.ActualSize.IsZero() {
+					return nil, attemptCounter, fmt.Errorf("LVMLogicalVolume %s exists and is in the Failed phase, reason: %s", lvmLogicalVolumeName, llv.Status.Reason)
+				}
+				return nil, attemptCounter, fmt.Errorf("%w %s, reason: %s", ErrLLVFailed, lvmLogicalVolumeName, llv.Status.Reason)
 			}
 
 			if llv.Status.Phase == LLVStatusCreated {

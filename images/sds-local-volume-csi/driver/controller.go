@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
 	"github.com/google/uuid"
@@ -165,16 +166,15 @@ func (d *Driver) CreateVolume(ctx context.Context, request *csi.CreateVolumeRequ
 	LvmType := request.Parameters[internal.LvmTypeKey]
 	log.Info("storage class LVM type", "lvmType", LvmType)
 
+	// A call that timed out leaves its volume behind, and the free space and the
+	// groups of the class change by the next one, so a repeated CreateVolume must
+	// answer with where the volume is, not with where a new one would go now.
+	if resp, done, err := d.existingVolume(ctx, log, request); done {
+		return resp, err
+	}
+
 	lvgsParam := request.Parameters[internal.LVMVolumeGroupKey]
 	if className := request.Parameters[slv.StorageClassLocalStorageClassParameter]; className != "" {
-		// The groups of such a class change between two calls for the same
-		// volume (a node joins, another leaves the selector), so a repeated
-		// CreateVolume must answer with where the volume is, not with where a
-		// new one would go now.
-		if resp, done, err := d.existingVolume(ctx, log, request); done {
-			return resp, err
-		}
-
 		// A StorageClass of a class with fileDevices names the class: its
 		// groups change as nodes come and go, and are in the class status.
 		var err error
@@ -400,12 +400,10 @@ func (d *Driver) CreateVolume(ctx context.Context, request *csi.CreateVolumeRequ
 	if err != nil {
 		if kerrors.IsAlreadyExists(err) {
 			log.Info("the LVMLogicalVolume already exists, skipping creation", "llvName", llvName)
-			// A concurrent call for the same volume of a class with fileDevices
-			// may have placed it elsewhere: answer from where it is.
-			if request.Parameters[slv.StorageClassLocalStorageClassParameter] != "" {
-				if resp, done, err := d.existingVolume(ctx, log, request); done {
-					return resp, err
-				}
+			// A concurrent call for the same volume may have placed it elsewhere:
+			// answer from where it is.
+			if resp, done, err := d.existingVolume(ctx, log, request); done {
+				return resp, err
 			}
 		} else {
 			log.Error("unable to create the LVMLogicalVolume", logger.Err(err), slog.String("llvName", llvName))
@@ -416,19 +414,10 @@ func (d *Driver) CreateVolume(ctx context.Context, request *csi.CreateVolumeRequ
 
 	log.Trace("waiting for the LVMLogicalVolume status")
 
-	createdLLV, attemptCounter, err := utils.WaitForStatusUpdate(ctx, d.cl, log, request.Name, "", *llvSize, utils.SafeExtentSize(selectedLVG.Status.ExtentSize))
+	createdLLV, err := d.waitForVolume(ctx, log, request.Name, *llvSize, selectedLVG, volumeCleanup)
 	if err != nil {
-		log.Error("the LVMLogicalVolume did not become ready, deleting it", logger.Err(err), slog.String("llvName", request.Name))
-
-		deleteErr := utils.DeleteLVMLogicalVolume(ctx, d.cl, log, request.Name, volumeCleanup)
-		if deleteErr != nil {
-			log.Error("unable to delete the LVMLogicalVolume after a failed wait", logger.Err(deleteErr), slog.String("llvName", request.Name))
-		}
-
-		log.Error("unable to create the volume", logger.Err(err))
-		return nil, errOnLVG(selectedLVG, err)
+		return nil, err
 	}
-	log.Trace("the LVMLogicalVolume became ready", "attempts", attemptCounter)
 
 	capacityBytes, fromStatus := resolveCapacityBytes(createdLLV, *llvSize)
 	if !fromStatus {
@@ -465,6 +454,54 @@ func (d *Driver) CreateVolume(ctx context.Context, request *csi.CreateVolumeRequ
 	}, nil
 }
 
+// rollbackTimeout bounds the deletion of what a failed call created. The context
+// of the call may be about to expire, so the deletion does not depend on it.
+const rollbackTimeout = 10 * time.Second
+
+// waitForVolume waits for the node to create the volume and deletes it only when
+// the node reports that it failed to create it (see utils.ErrLLVFailed). A wait that ended for any other reason leaves the
+// volume in place and returns a code external-provisioner treats as "still in
+// progress": it repeats the call even if the PVC is gone, and existingVolume
+// picks the volume up. Deleting it instead would start a slow volume over on
+// every attempt.
+func (d *Driver) waitForVolume(ctx context.Context, log logger.Logger, name string, size resource.Quantity, lvg *v1alpha1.LVMVolumeGroup, volumeCleanup string) (*v1alpha1.LVMLogicalVolume, error) {
+	llv, attempts, err := utils.WaitForStatusUpdate(ctx, d.cl, log, name, "", size, utils.SafeExtentSize(lvg.Status.ExtentSize))
+	if err == nil {
+		log.Trace("the LVMLogicalVolume became ready", "attempts", attempts)
+		return llv, nil
+	}
+
+	if !errors.Is(err, utils.ErrLLVFailed) {
+		log.Warn("the LVMLogicalVolume is not ready yet, leaving it for the next call", logger.Err(err), slog.String("llvName", name))
+		return nil, errOnLVG(lvg, waitInterrupted(ctx, err))
+	}
+
+	log.Error("the node failed to create the LVMLogicalVolume, deleting it", logger.Err(err), slog.String("llvName", name))
+	rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
+	defer cancel()
+	if deleteErr := utils.RollbackLVMLogicalVolume(rollbackCtx, d.cl, log, name, volumeCleanup); deleteErr != nil {
+		log.Error("unable to delete the failed LVMLogicalVolume", logger.Err(deleteErr), slog.String("llvName", name))
+		return nil, errOnLVG(lvg, rollbackPending(err, deleteErr))
+	}
+	return nil, errOnLVG(lvg, err)
+}
+
+// rollbackPending reports a failure whose rollback failed too. Its code makes the
+// sidecars repeat the call, and the next one deletes what is left; a final code
+// would let them forget it.
+func rollbackPending(err, deleteErr error) error {
+	return status.Errorf(codes.Unavailable, "%v; unable to delete it: %v", err, deleteErr)
+}
+
+// waitInterrupted gives err, which ended a wait before the node reported
+// anything final, a code that makes the sidecars repeat the call.
+func waitInterrupted(ctx context.Context, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return status.Error(status.FromContextError(ctxErr).Code(), err.Error())
+	}
+	return status.Error(codes.Unavailable, err.Error())
+}
+
 // existingVolume answers a repeated CreateVolume whose LVMLogicalVolume an
 // earlier call created: from that volume, its LVMVolumeGroup and its node.
 // done is false when there is no such volume yet.
@@ -474,27 +511,33 @@ func (d *Driver) existingVolume(ctx context.Context, log logger.Logger, request 
 		return nil, false, nil
 	}
 	if err != nil {
-		return nil, true, status.Errorf(codes.Internal, "unable to get the LVMLogicalVolume %s: %v", request.Name, err)
+		return nil, true, status.Errorf(codes.Unavailable, "unable to get the LVMLogicalVolume %s: %v", request.Name, err)
 	}
 	if llv.DeletionTimestamp != nil {
+		// A rollback interrupted between the deletion and the finalizer.
+		if utils.NeverCreated(llv) {
+			if err := utils.RollbackLVMLogicalVolume(ctx, d.cl, log, request.Name, request.Parameters[LVMVolumeCleanupParamKey]); err != nil {
+				log.Error("unable to finish the deletion of the failed LVMLogicalVolume", logger.Err(err), slog.String("llvName", request.Name))
+			}
+		}
 		return nil, true, status.Errorf(codes.Unavailable, "the LVMLogicalVolume %s of an earlier attempt is being deleted", request.Name)
 	}
 	lvg, err := utils.GetLVMVolumeGroup(ctx, d.cl, llv.Spec.LVMVolumeGroupName)
 	if err != nil {
-		return nil, true, status.Errorf(codes.Internal, "unable to get the LVMVolumeGroup %s of the LVMLogicalVolume %s: %v", llv.Spec.LVMVolumeGroupName, request.Name, err)
+		return nil, true, status.Errorf(codes.Unavailable, "unable to get the LVMVolumeGroup %s of the LVMLogicalVolume %s: %v", llv.Spec.LVMVolumeGroupName, request.Name, err)
 	}
 	size, err := resource.ParseQuantity(llv.Spec.Size)
 	if err != nil {
 		return nil, true, status.Errorf(codes.Internal, "the size %q of the LVMLogicalVolume %s: %v", llv.Spec.Size, request.Name, err)
 	}
-	if err := sameVolumeRequest(request, llv, size, lvg.Spec.Local.NodeName); err != nil {
+	if err := sameVolumeRequest(request, llv, size, lvg); err != nil {
 		return nil, true, status.Errorf(codes.AlreadyExists, "the volume %s exists and does not match the request: %v", request.Name, err)
 	}
 	log.Info("the LVMLogicalVolume exists from an earlier call, answering from it", "lvg", lvg.Name, "node", lvg.Spec.Local.NodeName)
 
-	created, _, err := utils.WaitForStatusUpdate(ctx, d.cl, log, request.Name, "", size, utils.SafeExtentSize(lvg.Status.ExtentSize))
+	created, err := d.waitForVolume(ctx, log, request.Name, size, lvg, request.Parameters[LVMVolumeCleanupParamKey])
 	if err != nil {
-		return nil, true, errOnLVG(lvg, err)
+		return nil, true, err
 	}
 	capacityBytes, _ := resolveCapacityBytes(created, size)
 
@@ -524,7 +567,8 @@ func (d *Driver) existingVolume(ctx context.Context, log logger.Logger, request 
 // sameVolumeRequest checks that the existing volume llv of size satisfies
 // request: a CreateVolume for an existing name succeeds only for a compatible
 // request.
-func sameVolumeRequest(request *csi.CreateVolumeRequest, llv *v1alpha1.LVMLogicalVolume, size resource.Quantity, node string) error {
+func sameVolumeRequest(request *csi.CreateVolumeRequest, llv *v1alpha1.LVMLogicalVolume, size resource.Quantity, lvg *v1alpha1.LVMVolumeGroup) error {
+	node := lvg.Spec.Local.NodeName
 	// The volume has to be where the request allows; where it prefers does not
 	// matter.
 	if requisite := request.GetAccessibilityRequirements().GetRequisite(); len(requisite) > 0 {
@@ -543,8 +587,17 @@ func sameVolumeRequest(request *csi.CreateVolumeRequest, llv *v1alpha1.LVMLogica
 		if req := r.GetRequiredBytes(); req > 0 && size.Value() < req {
 			return fmt.Errorf("it is %s, %d bytes are required", size.String(), req)
 		}
-		if lim := r.GetLimitBytes(); lim > 0 && size.Value() > lim {
-			return fmt.Errorf("it is %s, at most %d bytes are allowed", size.String(), lim)
+		if lim := r.GetLimitBytes(); lim > 0 {
+			// The first call does not check the limit after rounding the required
+			// size up to whole extents. A repeat accepts what that call created,
+			// otherwise a PVC whose first call timed out would never bind.
+			created, err := utils.AlignSizeToExtent(*resource.NewQuantity(r.GetRequiredBytes(), resource.BinarySI), utils.SafeExtentSize(lvg.Status.ExtentSize))
+			if err != nil {
+				return err
+			}
+			if size.Value() > lim && size.Cmp(created) != 0 {
+				return fmt.Errorf("it is %s, at most %d bytes are allowed", size.String(), lim)
+			}
 		}
 	}
 	var wantKind, wantName string
