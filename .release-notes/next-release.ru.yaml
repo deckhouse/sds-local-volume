@@ -1,6 +1,3 @@
 date: "2026-xx-xx"
 summary: ""
 highlights: []
-
-fixes:
-  - "Отключение модуля больше не снимает метку `storage.deckhouse.io/sds-local-volume-node` с узлов, на которых ещё есть `LVMVolumeGroup`. В v0.5.0 метка снималась со всех узлов, поэтому агент `sds-node-configurator` мог уйти с узла, который она на нём удерживала, и оставшиеся там `LVMVolumeGroup` и `LVMLogicalVolume` больше нельзя было удалить. После очистки снимите метку командой `d8 k label node <имя-узла> storage.deckhouse.io/sds-local-volume-node-`."

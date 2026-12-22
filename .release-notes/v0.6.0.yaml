@@ -1,0 +1,21 @@
+date: "2026-12-22"
+
+summary: "A LocalStorageClass can keep its own storage on file devices of the nodes it selects."
+
+highlights:
+  - "`LocalStorageClass.spec.fileDevices` gives every selected node thin storage in a file on its filesystem that grows as volumes fill it, follows the nodes as they come and go, and is taken down with the class."
+
+new_features:
+  - "`LocalStorageClass.spec.fileDevices` with `sizeLimit` and an optional `nodeSelector`: on every selected node of the module, a file on the node's filesystem that grows as the class's volumes fill it, up to `sizeLimit` (an absolute size of at least `1Gi`, or a share of that filesystem from `1%` to `90%`; it can only be increased), with a thin pool on it. A class has exactly one of `lvm` and `fileDevices` and cannot be switched between them. For thick volumes, several file devices or another directory, describe an `LVMVolumeGroupSet` and use `lvm` as before."
+  - "The controller creates and keeps an `LVMVolumeGroupSet` for such a class (its name is in `status.lvmVolumeGroupSetName`). The `StorageClass` refers to the class through the parameter `local.csi.storage.deckhouse.io/local-storage-class` instead of listing `LVMVolumeGroup`s; the groups new volumes go to are in `status.lvmVolumeGroups` and follow the nodes, so a node added later gets storage even when the class already has volumes."
+  - "The `Ready` condition of such a class reports `Pending` while no group is ready yet, and keeps the class `Ready` with the reasons `LVMVolumeGroupsOutsideSelector` (groups on nodes the class no longer selects, whose volumes go on working) and `NodesOutsideDataNodes` (selected nodes that are not nodes of the module)."
+  - "Deleting such a class, once its `StorageClass` is no longer in use, deletes its `LVMVolumeGroupSet` and its `LVMVolumeGroup`s without volumes; a group still holding volumes is kept as an ordinary `LVMVolumeGroup`, with the name and UID of the class in its annotations."
+  - "The `LVMVolumeGroupSet` of such a class, and the file devices and class label of its `LVMVolumeGroup`s, can be changed only through the class: a hand-raised `sizeLimit` could not be taken back. A `ValidatingAdmissionPolicy` refuses other changes."
+  - "Support for Deckhouse with Module v2: the `manage` roles of the RBACv2 model give access to the module's `Module` resource."
+
+fixes:
+  - "Disabling the module no longer takes the `storage.deckhouse.io/sds-local-volume-node` label off nodes that still host an `LVMVolumeGroup`. In v0.5.0 the label was removed from every node, so the `sds-node-configurator` agent could leave a node it was keeping there, and the `LVMVolumeGroup`s and `LVMLogicalVolume`s left on that node could no longer be deleted. Remove the label with `d8 k label node <node-name> storage.deckhouse.io/sds-local-volume-node-` after the cleanup."
+  - "When the snapshot class annotation of an existing `StorageClass` had to be added or removed, for example after a change of the Deckhouse edition, the controller was refused with `Forbidden` and the `LocalStorageClass` went to `Failed`. The controller now has the permission it needs."
+
+upgrade_notes:
+  - "The module now requires sds-node-configurator v0.12.0 or later, which a `LocalStorageClass` with `fileDevices` relies on: update sds-node-configurator first, otherwise the update of this module waits for it."

@@ -1,6 +1,3 @@
 date: "2026-xx-xx"
 summary: ""
 highlights: []
-
-fixes:
-  - "Disabling the module no longer takes the `storage.deckhouse.io/sds-local-volume-node` label off nodes that still host an `LVMVolumeGroup`. In v0.5.0 the label was removed from every node, so the `sds-node-configurator` agent could leave a node it was keeping there, and the `LVMVolumeGroup`s and `LVMLogicalVolume`s left on that node could no longer be deleted. Remove the label with `d8 k label node <node-name> storage.deckhouse.io/sds-local-volume-node-` after the cleanup."
