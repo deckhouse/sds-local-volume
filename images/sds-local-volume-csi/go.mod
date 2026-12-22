@@ -3,7 +3,7 @@ module github.com/deckhouse/sds-local-volume/images/sds-local-volume-csi
 go 1.27.5
 
 require (
-	github.com/deckhouse/sds-common-lib v0.32.0
+	github.com/deckhouse/sds-common-lib v0.32.1
 	github.com/deckhouse/sds-local-volume/api v0.0.0-20260817195343-682df4d51ffd
 	github.com/deckhouse/sds-local-volume/lib/go/common v0.0.0-20260817195343-682df4d51ffd
 	github.com/deckhouse/sds-node-configurator/api v0.0.0-20261221165144-36e857391b39

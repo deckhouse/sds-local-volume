@@ -3,7 +3,7 @@ module github.com/deckhouse/sds-local-volume/api
 go 1.27.5
 
 require (
-	github.com/deckhouse/sds-common-lib v0.32.0
+	github.com/deckhouse/sds-common-lib v0.32.1
 	k8s.io/apimachinery v0.37.4
 )
 
