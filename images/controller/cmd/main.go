@@ -23,7 +23,6 @@ import (
 	"os"
 	goruntime "runtime"
 
-	metricsstorage "github.com/deckhouse/deckhouse/pkg/metrics-storage"
 	v1 "k8s.io/api/core/v1"
 	sv1 "k8s.io/api/storage/v1"
 	extv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
@@ -39,6 +38,7 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	"github.com/deckhouse/sds-common-lib/logger"
+	commonmonitoring "github.com/deckhouse/sds-common-lib/monitoring"
 	"github.com/deckhouse/sds-common-lib/monitoring/metricsauth"
 	"github.com/deckhouse/sds-common-lib/webhookserver"
 	slv "github.com/deckhouse/sds-local-volume/api/v1alpha1"
@@ -99,17 +99,17 @@ func main() {
 	// controller-runtime registry as a collector, so that a single metrics
 	// endpoint serves both our metrics and the controller-runtime ones
 	// (workqueue depth, reconcile totals, client-go latency).
-	metricStorage := metricsstorage.NewMetricStorage(metricsstorage.WithNewRegistry())
+	metricStorage := commonmonitoring.NewStorage()
 	if err = monitoring.Register(metricStorage); err != nil {
 		log.Error("unable to register the metrics", logger.Err(err))
 		os.Exit(1)
 	}
-	if err = ctrlmetrics.Registry.Register(metricStorage.Collector()); err != nil {
+	if err = commonmonitoring.AttachToControllerRuntime(metricStorage); err != nil {
 		log.Error("unable to add the metrics to the controller-runtime registry", logger.Err(err))
 		os.Exit(1)
 	}
 	metrics := monitoring.NewRecorder(metricStorage)
-	log.Info("metrics registered", "address", cfgParams.MetricsBindAddress+"/metrics")
+	log.Info("metrics registered", "address", cfgParams.MetricsBindAddress+commonmonitoring.MetricsPath)
 
 	cacheOpt := cache.Options{
 		DefaultTransform: cache.TransformStripManagedFields(),

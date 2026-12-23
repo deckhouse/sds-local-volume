@@ -22,6 +22,7 @@ import (
 	"os"
 
 	"github.com/deckhouse/sds-common-lib/logger"
+	"github.com/deckhouse/sds-common-lib/monitoring"
 	"github.com/deckhouse/sds-local-volume/images/sds-local-volume-csi/driver"
 )
 
@@ -29,8 +30,6 @@ const (
 	NodeName                             = "KUBE_NODE_NAME"
 	DefaultHealthProbeBindAddressEnvName = "HEALTH_PROBE_BIND_ADDRESS"
 	DefaultHealthProbeBindAddress        = ":8081"
-	MetricsBindAddressEnvName            = "METRICS_BIND_ADDRESS"
-	DefaultMetricsBindAddress            = ":8080"
 )
 
 type Options struct {
@@ -57,10 +56,7 @@ func NewConfig() (*Options, error) {
 		opts.HealthProbeBindAddress = DefaultHealthProbeBindAddress
 	}
 
-	opts.MetricsBindAddress = os.Getenv(MetricsBindAddressEnvName)
-	if opts.MetricsBindAddress == "" {
-		opts.MetricsBindAddress = DefaultMetricsBindAddress
-	}
+	opts.MetricsBindAddress = monitoring.BindAddressFromEnv()
 
 	opts.Loglevel = logger.VerbosityFromEnv(logger.InfoLevel)
 

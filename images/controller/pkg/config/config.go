@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/deckhouse/sds-common-lib/logger"
+	"github.com/deckhouse/sds-common-lib/monitoring"
 )
 
 const (
@@ -33,8 +34,6 @@ const (
 	ControllerName                       = "d8-controller"
 	DefaultHealthProbeBindAddressEnvName = "HEALTH_PROBE_BIND_ADDRESS"
 	DefaultHealthProbeBindAddress        = ":8081"
-	MetricsBindAddressEnvName            = "METRICS_BIND_ADDRESS"
-	DefaultMetricsBindAddress            = ":8080"
 
 	// DefaultLLVSweepInterval is how often the LVMLogicalVolume garbage collector
 	// re-scans on its own. The scan is event-driven, so this only bounds how stale
@@ -94,10 +93,7 @@ func NewConfig() *Options {
 		opts.HealthProbeBindAddress = DefaultHealthProbeBindAddress
 	}
 
-	opts.MetricsBindAddress = os.Getenv(MetricsBindAddressEnvName)
-	if opts.MetricsBindAddress == "" {
-		opts.MetricsBindAddress = DefaultMetricsBindAddress
-	}
+	opts.MetricsBindAddress = monitoring.BindAddressFromEnv()
 
 	opts.ControllerNamespace = os.Getenv(ControllerNamespaceEnv)
 	if opts.ControllerNamespace == "" {

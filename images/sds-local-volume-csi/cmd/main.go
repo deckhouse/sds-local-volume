@@ -25,7 +25,6 @@ import (
 	"os/signal"
 	"syscall"
 
-	metricsstorage "github.com/deckhouse/deckhouse/pkg/metrics-storage"
 	"github.com/go-logr/logr"
 	v1 "k8s.io/api/core/v1"
 	sv1 "k8s.io/api/storage/v1"
@@ -37,6 +36,7 @@ import (
 	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/deckhouse/sds-common-lib/logger"
+	"github.com/deckhouse/sds-common-lib/monitoring"
 	"github.com/deckhouse/sds-common-lib/monitoring/csimetrics"
 	slv "github.com/deckhouse/sds-local-volume/api/v1alpha1"
 	"github.com/deckhouse/sds-local-volume/images/sds-local-volume-csi/config"
@@ -123,7 +123,7 @@ func main() {
 	// The driver runs no controller-runtime manager, so it keeps its own registry
 	// and serves it on a dedicated listener. A separate mux keeps /metrics off the
 	// default one used by the health probes above.
-	metricStorage := metricsstorage.NewMetricStorage(metricsstorage.WithNewRegistry())
+	metricStorage := monitoring.NewStorage()
 	csiMetrics, err := csimetrics.New(metricStorage, "sds_local_volume_csi")
 	if err != nil {
 		log.Error("unable to register the metrics", logger.Err(err))
@@ -152,15 +152,14 @@ func main() {
 			}
 		}()
 	} else {
+		metricsServer := monitoring.NewServer(cfgParams.MetricsBindAddress, metricStorage, log)
 		go func() {
-			metricsMux := http.NewServeMux()
-			metricsMux.Handle(metricsauth.MetricsPath, metricStorage.Handler())
-			if err := http.ListenAndServe(cfgParams.MetricsBindAddress, metricsMux); err != nil {
+			if err := metricsServer.Start(ctx); err != nil {
 				log.Error("unable to serve the metrics", logger.Err(err))
 			}
 		}()
 	}
-	log.Info("metrics registered", "address", cfgParams.MetricsBindAddress+metricsauth.MetricsPath, "authorized", metricsTarget.Enabled())
+	log.Info("metrics registered", "address", cfgParams.MetricsBindAddress+monitoring.MetricsPath, "authorized", metricsTarget.Enabled())
 
 	drv, err := driver.NewDriver(cfgParams.CsiAddress, cfgParams.DriverName, cfgParams.Address, &cfgParams.NodeName, log, csiMetrics, cl)
 	if err != nil {
