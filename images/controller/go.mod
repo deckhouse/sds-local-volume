@@ -3,7 +3,7 @@ module github.com/deckhouse/sds-local-volume/images/controller
 go 1.27.5
 
 require (
-	github.com/deckhouse/sds-common-lib v0.32.1
+	github.com/deckhouse/sds-common-lib v0.32.2
 	github.com/deckhouse/sds-local-volume/api v0.0.0-20260817195343-682df4d51ffd
 	github.com/deckhouse/sds-local-volume/images/webhooks v0.0.0-00010101000000-000000000000
 	github.com/deckhouse/sds-local-volume/lib/go/common v0.0.0-20260817195343-682df4d51ffd
