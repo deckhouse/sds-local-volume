@@ -214,7 +214,22 @@ The Events of the class tell when the condition changed and what it said before:
 d8 k describe lsc <lsc-name>
 ```
 
-A class whose LVMVolumeGroups are partly on nodes without the module's CSI node stays `Ready` with `reason: LVMVolumeGroupsOutsideCSINodes` and does not trigger the alert.
+A class whose LVMVolumeGroups are partly on nodes without the module's CSI node stays `Ready` with `reason: LVMVolumeGroupsOutsideCSINodes` and does not trigger the alert. The same goes for `reason: ThinPoolsOutsideSpec`, see [below](#why-does-a-localstorageclass-report-thinpoolsoutsidespec).
+
+## Why does a LocalStorageClass report `ThinPoolsOutsideSpec`?
+
+The class uses a thin pool that exists on the node but is not listed in `spec.thinPools` of its [LVMVolumeGroup](/modules/sds-node-configurator/cr.html#lvmvolumegroup), for example a pool created by hand. The `status.thinPools` field lists every thin pool of the volume group, but sds-node-configurator extends only the pools in the spec. A pool outside it can run out of data or metadata space.
+
+A new class with such a pool is rejected, and so is adding such a pool to an existing class. A class that already uses one keeps working: its volumes are not touched and new ones are still created. The pools are listed in the message, in the `<LVMVolumeGroup>/<pool>` form:
+
+```shell
+d8 k get lsc <lsc-name> -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}'
+```
+
+Do one of the following:
+
+- Add the pool to `spec.thinPools` of the LVMVolumeGroup, with a size not less than the current one. The warning goes away on its own.
+- Create a class on a pool from the spec, move the data to its volumes and delete the old class.
 
 ## How do I see how much space a LocalStorageClass has left?
 

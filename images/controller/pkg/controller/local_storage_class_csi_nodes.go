@@ -86,13 +86,21 @@ type readyNote struct {
 	view *fileDevicesView
 }
 
-// csiNote is the note of a class with lvm: its groups on nodes without the CSI
-// node.
-func csiNote(warning string) readyNote {
-	if warning == "" {
+// lvmNote is the note of a class with lvm: its groups on nodes without the CSI
+// node and its thin pools outside the spec of their groups. With both, the
+// reason is the former, which keeps volumes from being used at all, and the
+// message has both.
+func lvmNote(outsideCSINodes, outsideSpec string) readyNote {
+	switch {
+	case outsideCSINodes == "" && outsideSpec == "":
 		return readyNote{}
+	case outsideCSINodes == "":
+		return readyNote{reason: slv.ConditionReasonThinPoolsOutsideSpec, message: outsideSpec}
+	case outsideSpec == "":
+		return readyNote{reason: slv.ConditionReasonLVMVolumeGroupsOutsideCSINodes, message: outsideCSINodes}
+	default:
+		return readyNote{reason: slv.ConditionReasonLVMVolumeGroupsOutsideCSINodes, message: outsideCSINodes + "; " + outsideSpec}
 	}
-	return readyNote{reason: slv.ConditionReasonLVMVolumeGroupsOutsideCSINodes, message: warning}
 }
 
 // fileDevicesNote is the note of a class with fileDevices.

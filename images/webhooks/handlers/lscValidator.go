@@ -196,6 +196,19 @@ func LSCValidate(log logger.Logger) kwhvalidating.ValidatorFunc {
 			}
 		}
 
+		if lsc.Spec.LVM.Type == "Thin" {
+			outside, err := reviewThinPools(arReview, lsc, listDevice.Items)
+			if err != nil {
+				log.Error("unable to check the thin pools", logger.Err(err))
+				return nil, err
+			}
+			if len(outside) > 0 {
+				errMsg := slv.ThinPoolsOutsideSpecMessage(outside)
+				log.Info(errMsg)
+				return &kwhvalidating.ValidatorResult{Valid: false, Message: errMsg}, nil
+			}
+		}
+
 		if len(lvmVolumeGroupUnique) > 0 {
 			nodes := &corev1.NodeList{}
 			if err := cl.List(ctx, nodes, client.MatchingLabels{slv.CSINodeLabel: ""}); err != nil {

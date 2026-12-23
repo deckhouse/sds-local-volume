@@ -47,6 +47,12 @@ const (
 	// rather than parsed out of the message.
 	ConditionReasonLVMVolumeGroupsOutsideCSINodes = "LVMVolumeGroupsOutsideCSINodes"
 
+	// ConditionReasonThinPoolsOutsideSpec is the reason of a Ready=True
+	// condition whose class uses thin pools that are not in spec.thinPools of
+	// their LVMVolumeGroups. The class goes on working, but nothing extends
+	// those pools.
+	ConditionReasonThinPoolsOutsideSpec = "ThinPoolsOutsideSpec"
+
 	// ConditionReasonNodesOutsideDataNodes is the reason of a Ready=True
 	// condition of a class with fileDevices whose nodeSelector matches nodes
 	// the module does not run on: no storage is created there.

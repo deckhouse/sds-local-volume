@@ -214,7 +214,22 @@ d8 k -n d8-sds-local-volume logs deploy/controller -c controller --tail=200 | gr
 d8 k describe lsc <lsc-name>
 ```
 
-Класс, часть LVMVolumeGroup которого находится на узлах без CSI-узла модуля, остаётся `Ready` с причиной `LVMVolumeGroupsOutsideCSINodes` и алерт не вызывает.
+Класс, часть LVMVolumeGroup которого находится на узлах без CSI-узла модуля, остаётся `Ready` с причиной `LVMVolumeGroupsOutsideCSINodes` и алерт не вызывает. То же относится к причине `ThinPoolsOutsideSpec`, о ней — [ниже](#почему-localstorageclass-сообщает-thinpoolsoutsidespec).
+
+## Почему LocalStorageClass сообщает `ThinPoolsOutsideSpec`?
+
+Класс использует thin pool, который есть на узле, но не указан в `spec.thinPools` своей [LVMVolumeGroup](/modules/sds-node-configurator/cr.html#lvmvolumegroup), например созданный вручную. В поле `status.thinPools` перечислены все thin pool группы томов, но sds-node-configurator расширяет только пулы из spec. В пуле вне spec может закончиться место для данных или метаданных.
+
+Новый класс с таким пулом отклоняется, добавить такой пул в существующий класс тоже нельзя. Класс, который уже использует такой пул, продолжает работать: его тома не затрагиваются, новые тома создаются. Пулы перечислены в сообщении в виде `<LVMVolumeGroup>/<пул>`:
+
+```shell
+d8 k get lsc <lsc-name> -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}'
+```
+
+Сделайте одно из двух:
+
+- Добавьте пул в `spec.thinPools` этой LVMVolumeGroup с размером не меньше текущего. Предупреждение исчезнет само.
+- Создайте класс на пуле из spec, перенесите данные на его тома и удалите старый класс.
 
 ## Как посмотреть, сколько места осталось у LocalStorageClass?
 
