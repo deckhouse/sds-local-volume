@@ -1,9 +1,3 @@
 date: "2026-xx-xx"
 summary: ""
 highlights: []
-
-improvements:
-  - "A new LocalStorageClass with a thin pool that is not in `spec.thinPools` of its LVMVolumeGroup is rejected: sds-node-configurator does not extend such pools, and they can run out of space. An existing class with such a pool keeps working and reports the pool in its status with `reason: ThinPoolsOutsideSpec`."
-
-fixes:
-  - "A volume or a snapshot whose creation timed out is kept, and the next attempt continues from it. In a class with `volumeBindingMode: Immediate` such a retry could choose another node and create a PersistentVolume that pointed to a node without the volume."

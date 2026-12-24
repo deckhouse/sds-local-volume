@@ -1,0 +1,25 @@
+date: "2026-12-24"
+
+summary: "A new LocalStorageClass can no longer use a thin pool that is missing from the spec of its LVMVolumeGroup, and a volume or a snapshot whose creation timed out is kept for the next attempt."
+
+highlights:
+  - "The module now rejects a new LocalStorageClass with a thin pool that is not in `spec.thinPools` of its LVMVolumeGroup, and an update that adds such a pool to an existing class. Classes that already use such a pool keep working and report it in the `Ready` condition."
+  - "A volume whose creation timed out is no longer placed on another node by the next attempt, which could leave a PersistentVolume pointing to a node without the volume."
+
+improvements:
+  - "A LocalStorageClass with a thin pool that is not in `spec.thinPools` of its LVMVolumeGroup, for example a pool created by hand, is rejected on creation, whether the class names the group or selects it by labels. Adding such a pool to an existing class is rejected too. Before, it was enough for the pool to exist on the node, but sds-node-configurator extends only the pools in the spec, so the others can run out of data or metadata space."
+  - "An existing LocalStorageClass with such a pool stays `Ready`, can be edited and deleted, and its volumes are still created. The message of its `Ready` condition now lists such pools, with `reason: ThinPoolsOutsideSpec`; if the class also has LVMVolumeGroups on nodes without the module's CSI node, the reason stays `LVMVolumeGroupsOutsideCSINodes` and the message has both warnings. The warning goes away on its own once the pool is in `spec.thinPools`."
+
+fixes:
+  - "A volume or a snapshot whose creation timed out is kept, and the next attempt continues from it. In a class with `volumeBindingMode: Immediate` such a retry could choose another node and create a PersistentVolume that pointed to a node without the volume."
+  - "When creation is retried, the CSI driver deletes a volume only if the node failed to create it. Before, it could also delete a volume that already existed on the node but was in the `Failed` phase, for example after a failed expansion."
+
+breaking:
+  - "Creating a LocalStorageClass with a thin pool that is not in `spec.thinPools` of its LVMVolumeGroup, or adding such a pool to an existing class, is now rejected. This also applies to a class that is created again from its manifest or restored from a backup, even if it worked before."
+
+upgrade_notes:
+  - "Before the update, check the manifests from which LocalStorageClass resources are created again, such as those in a GitOps repository or a backup: a class with a thin pool that is not in `spec.thinPools` of its LVMVolumeGroup will be rejected. Add the pool to `spec.thinPools` with a size not less than the current one, or create the class on a pool from the spec."
+  - "After the update, look for pools outside `spec.thinPools` in the messages of the `Ready` condition of the existing classes; do not search by the reason alone, `LVMVolumeGroupsOutsideCSINodes` takes precedence over `ThinPoolsOutsideSpec`. Add these pools to `spec.thinPools`, or create a class on a pool from the spec and move the data to its volumes. The existing volumes keep working in the meantime."
+
+docs:
+  - "The FAQ explains what `ThinPoolsOutsideSpec` means and what to do about it."
