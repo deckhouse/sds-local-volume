@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
@@ -201,6 +202,8 @@ func (d *Driver) CreateVolume(ctx context.Context, request *csi.CreateVolumeRequ
 		return nil, status.Errorf(codes.Internal, "error during GetStorageClassLVGs")
 	}
 
+	usableLVGs, outsideLVGs, outsideSpec := splitByThinPoolSpec(storageClassLVGs, storageClassLVGParametersMap, LvmType)
+
 	contiguous := utils.IsContiguous(request, LvmType)
 	log.Info("resolved contiguous", "contiguous", contiguous)
 
@@ -220,6 +223,7 @@ func (d *Driver) CreateVolume(ctx context.Context, request *csi.CreateVolumeRequ
 	var selectedLVG *v1alpha1.LVMVolumeGroup
 	var preferredNode string
 	var sourceVolume *v1alpha1.LVMLogicalVolumeSource
+	var sourcePool string
 
 	if request.VolumeContentSource != nil {
 		// The node clones and restores with `lvcreate -s`, which exists for thin
@@ -274,6 +278,10 @@ func (d *Driver) CreateVolume(ctx context.Context, request *csi.CreateVolumeRequ
 				}
 			}
 
+			sourcePool, err = d.thinPoolOfSnapshot(ctx, log, sourceVol)
+			if err != nil {
+				return nil, err
+			}
 			preferredNode = sourceVol.Status.NodeName
 		case *csi.VolumeContentSource_Volume:
 			sourceVolume.Kind = sourceVolumeKindVolume
@@ -319,6 +327,9 @@ func (d *Driver) CreateVolume(ctx context.Context, request *csi.CreateVolumeRequ
 				}
 			}
 
+			if sourceVol.Spec.Thin != nil {
+				sourcePool = sourceVol.Spec.Thin.PoolName
+			}
 			preferredNode = selectedLVG.Spec.Local.NodeName
 		default:
 			log.Error("unsupported volume content source", slog.String("type", fmt.Sprintf("%T", s)))
@@ -328,8 +339,14 @@ func (d *Driver) CreateVolume(ctx context.Context, request *csi.CreateVolumeRequ
 		switch BindingMode {
 		case internal.BindingModeI:
 			log.Info("immediate binding, selecting a node", "bindingMode", internal.BindingModeI)
-			selectedNodeName, freeSpace, err := utils.GetNodeWithMaxFreeSpace(storageClassLVGs, storageClassLVGParametersMap, LvmType)
+			if len(usableLVGs) == 0 && len(outsideSpec) > 0 {
+				return d.refuseThinPools(ctx, log, request, false, outsideSpec...)
+			}
+			selectedNodeName, freeSpace, err := utils.GetNodeWithMaxFreeSpace(usableLVGs, storageClassLVGParametersMap, LvmType)
 			if err != nil {
+				if len(outsideSpec) > 0 {
+					err = fmt.Errorf("%w; not used: %s", err, slv.ThinPoolsOutsideSpecMessage(outsideSpec))
+				}
 				log.Error("unable to select the node with the most free space", logger.Err(err))
 				if errors.Is(err, utils.ErrNoFreeSpace) {
 					return nil, status.Error(codes.ResourceExhausted, err.Error())
@@ -348,7 +365,8 @@ func (d *Driver) CreateVolume(ctx context.Context, request *csi.CreateVolumeRequ
 		}
 
 		log.Trace("selecting an LVMVolumeGroup", "preferredNode", preferredNode)
-		selectedLVG, err = utils.SelectLVG(storageClassLVGs, preferredNode)
+		// Of several groups on the node, one a volume can be created in goes first.
+		selectedLVG, err = utils.SelectLVG(slices.Concat(usableLVGs, outsideLVGs), preferredNode)
 		log.Info("selected an LVMVolumeGroup", "lvg", fmt.Sprintf("%+v", selectedLVG))
 		if err != nil {
 			log.Error("unable to select an LVMVolumeGroup", logger.Err(err), slog.String("preferredNode", preferredNode))
@@ -375,6 +393,25 @@ func (d *Driver) CreateVolume(ctx context.Context, request *csi.CreateVolumeRequ
 	}
 
 	log = log.With("lvg", selectedLVG.Name, "node", selectedLVG.Spec.Local.NodeName)
+
+	if sourceVolume != nil {
+		// LVM creates a clone and a restored volume in the pool of the source,
+		// whatever pool the class has.
+		if sourcePool == "" {
+			sourcePool = storageClassLVGParametersMap[selectedLVG.Name]
+		}
+		if !thinPoolInSpec(selectedLVG, sourcePool) {
+			return d.refuseSourceThinPool(ctx, log, request, sourceVolume, selectedLVG.Name+"/"+sourcePool)
+		}
+	}
+	if slices.Contains(outsideSpec, thinPoolRef(selectedLVG.Name, storageClassLVGParametersMap)) {
+		// The scheduler extender of an older sds-node-configurator does not know
+		// about the rule. When the class has other groups, the code makes
+		// external-provisioner give the choice of the node back to the scheduler.
+		// The data of a source cannot be used on another node.
+		elsewhere := sourceVolume == nil && len(usableLVGs) > 0
+		return d.refuseThinPools(ctx, log, request, elsewhere, thinPoolRef(selectedLVG.Name, storageClassLVGParametersMap))
+	}
 
 	volumeCleanup := request.Parameters[LVMVolumeCleanupParamKey]
 	if !feature.VolumeCleanupEnabled() && volumeCleanup != "" {

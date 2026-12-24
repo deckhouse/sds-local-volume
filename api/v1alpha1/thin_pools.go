@@ -23,15 +23,15 @@ import (
 
 // ThinPoolsOutsideSpecMessage describes thin pools, given as "<lvg>/<pool>",
 // that are on the nodes but not in spec.thinPools of their LVMVolumeGroups. It
-// is shared by the webhook and the LocalStorageClass status, so both say the
-// same.
+// is shared by the webhook, the LocalStorageClass status and the CSI driver, so
+// all of them say the same.
 func ThinPoolsOutsideSpecMessage(pools []string) string {
 	if len(pools) == 0 {
 		return ""
 	}
 	return fmt.Sprintf(
 		"thin pools (LVMVolumeGroup/pool) %s are not in spec.thinPools of their LVMVolumeGroups: "+
-			"sds-node-configurator does not extend such pools, and they can run out of space; "+
+			"no new volumes are created in such pools, because sds-node-configurator does not extend them and they can run out of space; "+
 			"add the pools to spec.thinPools of the LVMVolumeGroups or use pools that are there",
 		strings.Join(pools, ", "))
 }

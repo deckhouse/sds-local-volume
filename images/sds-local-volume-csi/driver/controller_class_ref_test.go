@@ -43,7 +43,8 @@ import (
 func classRefLVG(name, node string) *v1alpha1.LVMVolumeGroup {
 	return &v1alpha1.LVMVolumeGroup{
 		ObjectMeta: metav1.ObjectMeta{Name: name},
-		Spec:       v1alpha1.LVMVolumeGroupSpec{ActualVGNameOnTheNode: "lsc-x", Local: v1alpha1.LVMVolumeGroupLocalSpec{NodeName: node}},
+		Spec: v1alpha1.LVMVolumeGroupSpec{ActualVGNameOnTheNode: "lsc-x", Local: v1alpha1.LVMVolumeGroupLocalSpec{NodeName: node},
+			ThinPools: []v1alpha1.LVMVolumeGroupThinPoolSpec{{Name: "data"}}},
 		Status: v1alpha1.LVMVolumeGroupStatus{
 			Phase:      v1alpha1.PhaseReady,
 			Nodes:      []v1alpha1.LVMVolumeGroupNode{{Name: node}},

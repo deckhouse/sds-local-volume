@@ -510,13 +510,15 @@ spec:
                         and the groups listed in the message: volumes cannot be used
                         on those groups. A class with thin pools that are not in `spec.thinPools`
                         of their LVMVolumeGroups stays `True` with `reason: ThinPoolsOutsideSpec`
-                        and the pools listed in the message. A class with `fileDevices`
-                        is `False` with `reason: Pending` until one of its LVMVolumeGroups
-                        is Ready, and stays `True` with `reason: LVMVolumeGroupsOutsideSelector`
-                        (groups on nodes it no longer selects) or `reason: NodesOutsideDataNodes`
-                        (selected nodes that do not run the module), named in the
-                        message. Until the controller''s first pass over the resource
-                        the condition is absent rather than `Unknown`.'
+                        and the pools listed in the message: existing volumes in those
+                        pools go on working, new ones are not created there. A class
+                        with `fileDevices` is `False` with `reason: Pending` until
+                        one of its LVMVolumeGroups is Ready, and stays `True` with
+                        `reason: LVMVolumeGroupsOutsideSelector` (groups on nodes
+                        it no longer selects) or `reason: NodesOutsideDataNodes` (selected
+                        nodes that do not run the module), named in the message. Until
+                        the controller''s first pass over the resource the condition
+                        is absent rather than `Unknown`.'
                       maxLength: 316
                       pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
                       type: string

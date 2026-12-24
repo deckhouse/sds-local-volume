@@ -49,8 +49,9 @@ const (
 
 	// ConditionReasonThinPoolsOutsideSpec is the reason of a Ready=True
 	// condition whose class uses thin pools that are not in spec.thinPools of
-	// their LVMVolumeGroups. The class goes on working, but nothing extends
-	// those pools.
+	// their LVMVolumeGroups. Nothing extends those pools, so no new volumes are
+	// created in them. The existing volumes go on working, so the class stays
+	// Ready.
 	ConditionReasonThinPoolsOutsideSpec = "ThinPoolsOutsideSpec"
 
 	// ConditionReasonNodesOutsideDataNodes is the reason of a Ready=True

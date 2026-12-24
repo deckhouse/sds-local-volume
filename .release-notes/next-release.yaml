@@ -1,3 +1,10 @@
 date: "2026-xx-xx"
 summary: ""
 highlights: []
+
+breaking:
+  - "New volumes are no longer created in a thin pool that is not in `spec.thinPools` of its LVMVolumeGroup, even for an existing LocalStorageClass; this includes clones and volumes restored from snapshots. Such a PersistentVolumeClaim stays `Pending`; the LVMVolumeGroup and the pool are named in its Events or in the Events of the pod. Existing volumes are mounted, extended and deleted as before."
+  - "Snapshots of volumes in a thin pool that is not in `spec.thinPools` cannot be restored, and such volumes cannot be cloned, until the pool is added to `spec.thinPools`: LVM creates such a volume only in the thin pool of its source, so another LocalStorageClass does not help. The snapshots, the volumes and their data are not affected, and adding the pool to the spec makes restoring and cloning work again."
+
+upgrade_notes:
+  - "Before the update, find the classes with such pools: v0.6.1 lists the pools in the message of their `Ready` condition. Do not search by the reason alone: `LVMVolumeGroupsOutsideCSINodes` takes precedence over `ThinPoolsOutsideSpec`. Add the pools to `spec.thinPools` of their LVMVolumeGroups with a size not less than the current one, or create classes on pools from the spec. If you need the snapshots of volumes in such a pool, add the pool to the spec: they cannot be restored to another pool."
