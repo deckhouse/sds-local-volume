@@ -1,0 +1,45 @@
+- name: kubernetes.sds_local_volume.thin_volume_trim
+  rules:
+    - alert: D8SdsLocalVolumeThinVolumeTrimHung
+      expr: max by (node) (sds_local_volume_csi_trim_hung) == 1
+      for: 1m
+      labels:
+        severity_level: "5"
+        tier: cluster
+      annotations:
+        plk_markup_format: "markdown"
+        plk_protocol_version: "1"
+        plk_create_group_if_not_exists__d8_sds_local_volume_thin_volume_trim: "D8SdsLocalVolumeThinVolumeTrim,tier=~tier,prometheus=deckhouse,kubernetes=~kubernetes"
+        plk_grouped_by__d8_sds_local_volume_thin_volume_trim: "D8SdsLocalVolumeThinVolumeTrim,tier=~tier,prometheus=deckhouse,kubernetes=~kubernetes"
+        summary: Trim of a thin volume hangs on node {{ $labels.node }}
+        description: |
+          A trim request to a filesystem on the node `{{ $labels.node }}` has been running for more than 10 minutes. It normally takes seconds, so the disk under the thin pool most likely does not answer.
+
+          Until the request ends, no other volume is trimmed on the node, and this volume cannot be unmounted or resized: its Pods may stay in `Terminating`. Other volumes are mounted and unmounted as usual. The kernel does not let the request be interrupted, so restarting `csi-node` does not help, and its Pod may stay in `Terminating` too.
+
+          The recommended course of action:
+          1. Find the `csi-node` Pod of the node: `d8 k -n d8-sds-local-volume get pod -l app=csi-node -o wide`. Its log names the volume and the device: `d8 k -n d8-sds-local-volume logs <pod> -c node --tail=-1 | grep "trim call does not return"`.
+          2. On the node, look for disk errors in `dmesg` and check the thin pool with `lvs -a`.
+          3. Restore the disk. If the request still does not end, move the workload off the node and reboot it.
+
+    - alert: D8SdsLocalVolumeThinVolumeTrimFailing
+      expr: max by (node) (sds_local_volume_csi_trim_failing_volumes) > 0
+      # A failed trim is repeated in the next interval, 24 hours by default, so
+      # two days without a success mean at least two failures in a row.
+      for: 2d
+      labels:
+        severity_level: "7"
+        tier: cluster
+      annotations:
+        plk_markup_format: "markdown"
+        plk_protocol_version: "1"
+        plk_create_group_if_not_exists__d8_sds_local_volume_thin_volume_trim: "D8SdsLocalVolumeThinVolumeTrim,tier=~tier,prometheus=deckhouse,kubernetes=~kubernetes"
+        plk_grouped_by__d8_sds_local_volume_thin_volume_trim: "D8SdsLocalVolumeThinVolumeTrim,tier=~tier,prometheus=deckhouse,kubernetes=~kubernetes"
+        summary: Thin volumes on node {{ $labels.node }} cannot be trimmed
+        description: |
+          For two days there have been volumes on the node `{{ $labels.node }}` whose trim ends with an error; now there are {{ $value }}. The space of the files deleted on them does not return to the thin pool, and the pool may fill up.
+
+          The recommended course of action:
+          1. Find the `csi-node` Pod of the node: `d8 k -n d8-sds-local-volume get pod -l app=csi-node -o wide`.
+          2. Find the volumes and the errors in its log: `d8 k -n d8-sds-local-volume logs <pod> -c node --tail=-1 | grep "unable to trim the filesystem"`.
+          3. An `input/output error` or `structure needs cleaning` means a failing disk or a damaged filesystem: check `dmesg` on the node.

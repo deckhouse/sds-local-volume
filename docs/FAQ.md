@@ -289,9 +289,46 @@ Keep in mind:
 
 - `usedSize` is calculated from the data percentage of the pool that LVM reports, so it is approximate. It does not include the metadata of the pool: a pool whose metadata is full stops as well, so check `metadata_percent` of the pool with `lvs` on the node when the data is far from full and the volumes still fail.
 - Deleting a PVC, a VolumeSnapshot or a restored volume does not return the space at once: a block is freed when no logical volume uses it, and the figures follow the next LVMVolumeGroup status update. See [What happens to snapshots and restored volumes when one of them is deleted?](#what-happens-to-snapshots-and-restored-volumes-when-one-of-them-is-deleted).
-- Deleting files inside a volume returns their blocks to the pool only if the filesystem passes the discards down: run `fstrim` on the mounted volume or mount it with the `discard` option. Otherwise the pool still counts the blocks as written and `usedSize` stays high.
+- Deleting files inside a volume returns their blocks to the pool only at the next trim, by default within 24 hours. Until then the pool counts the blocks as written and `usedSize` stays high. See [When does the space of deleted files return to the thin pool?](#when-does-the-space-of-deleted-files-return-to-the-thin-pool).
 - Deleting a snapshot frees only the blocks that no other snapshot, restored volume or the source volume still uses.
 - The figures are per thin pool and per node. The physically free space of a class is the sum over its pools, but a volume lives in one pool: it cannot use the space of another node.
+
+## When does the space of deleted files return to the thin pool?
+
+Deleting a file only marks its blocks as free in the filesystem. The thin pool learns that they are not needed from a discard request. The module sends these requests itself: the `csi-node` component periodically trims every mounted ext4 and xfs filesystem on a `Thin` volume, as the `fstrim` command does. By default each volume is trimmed once in 24 hours.
+
+Change the interval (`10m` at least) or turn the trim off in the module settings:
+
+```yaml
+apiVersion: deckhouse.io/v1alpha1
+kind: ModuleConfig
+metadata:
+  name: sds-local-volume
+spec:
+  enabled: true
+  version: 2
+  settings:
+    thinVolumeTrim:
+      enabled: true
+      interval: 12h
+```
+
+Keep in mind:
+
+- A snapshot keeps the blocks it shares with the volume. They return to the pool after the file is deleted, the volume is trimmed and every snapshot and restored volume that uses them is deleted. Trimming a volume with snapshots takes no data space, but may take a little of the metadata space of the pool.
+- Only whole chunks of the thin pool return. Space freed in small pieces between used blocks may stay allocated.
+- The module does not trim block volumes (`volumeMode: Block`): it does not know what is on them. The space is returned by whoever uses the volume. For a virtual machine disk, enable discard for the disk and run `fstrim` (for example, `fstrim.timer`) in the guest OS.
+- Volumes mounted read-only and volumes not mounted on any node are not trimmed.
+- To return the space right now, run `fstrim -v <path>` on the node for the mount path of the volume.
+- If a volume constantly rewrites large amounts of data and the pool cannot wait for the next trim, add `discard` to `spec.mountOptions` of its PersistentVolume. The option takes effect at the next mount of the volume on the node, that is, after all Pods with this volume are stopped and started again. The filesystem then sends a discard request with every deletion, which may slow deletions down.
+
+The trim is reported by these metrics of `csi-node`:
+
+- `sds_local_volume_csi_trim_runs_total`: finished trims by `result`: `success`, `unsupported` (the volume does not accept discard requests) or `error`;
+- `sds_local_volume_csi_trim_failing_volumes`: mounted volumes whose last trim failed;
+- `sds_local_volume_csi_trim_hung`: `1` when a trim request has been running for more than 10 minutes.
+
+The volume is named in the `csi-node` log on the node.
 
 ## Why does a VolumeSnapshot of a volume not become ready?
 

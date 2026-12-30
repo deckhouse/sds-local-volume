@@ -2,6 +2,9 @@ sdsLocalVolume:
   dataNodes:
     nodeSelector:
       kubernetes.io/os: linux
+  thinVolumeTrim:
+    enabled: true
+    interval: 24h
   internal:
     customWebhookCert:
       crt: cert
@@ -9,6 +12,8 @@ sdsLocalVolume:
       ca: ca
     controllerMetricsPort: 8080
     controllerMetricsProxyPort: 8080
+    csiControllerMetricsPort: 8080
+    csiNodeMetricsPort: 8080
   registry:
     base: registry.example.com/modules/sds-local-volume
     dockercfg: e30=

@@ -63,7 +63,25 @@ var (
 	}
 )
 
-func (d *Driver) NodeStageVolume(_ context.Context, request *csi.NodeStageVolumeRequest) (*csi.NodeStageVolumeResponse, error) {
+// holdTrim keeps the periodic trim away from the volume until release is called:
+// its open descriptor would make the unmount fail with EBUSY, and trimming a
+// filesystem that is being grown is not safe on every kernel. Aborted makes
+// kubelet try again later.
+//
+// NodeUnpublishVolume needs no hold: the trim opens the staging mount, not the
+// mount of the pod.
+func (d *Driver) holdTrim(ctx context.Context, volumeID string) (release func(), err error) {
+	if d.trimmer == nil {
+		return func() {}, nil
+	}
+	release, err = d.trimmer.Hold(ctx, volumeID)
+	if err != nil {
+		return nil, status.Error(codes.Aborted, err.Error())
+	}
+	return release, nil
+}
+
+func (d *Driver) NodeStageVolume(ctx context.Context, request *csi.NodeStageVolumeRequest) (*csi.NodeStageVolumeResponse, error) {
 	volumeID := request.GetVolumeId()
 	log := d.log.Named("NodeStageVolume").With("volumeID", volumeID)
 	if len(volumeID) == 0 {
@@ -131,6 +149,12 @@ func (d *Driver) NodeStageVolume(_ context.Context, request *csi.NodeStageVolume
 		d.inFlight.Delete(volumeID)
 	}()
 
+	release, err := d.holdTrim(ctx, volumeID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
 	devPath := fmt.Sprintf("/dev/%s/%s", vgName, request.VolumeId)
 	log.Debug("checking whether the device exists", "devicePath", devPath)
 	exists, err := d.storeManager.PathExists(devPath)
@@ -184,7 +208,7 @@ func (d *Driver) NodeStageVolume(_ context.Context, request *csi.NodeStageVolume
 	return &csi.NodeStageVolumeResponse{}, nil
 }
 
-func (d *Driver) NodeUnstageVolume(_ context.Context, request *csi.NodeUnstageVolumeRequest) (*csi.NodeUnstageVolumeResponse, error) {
+func (d *Driver) NodeUnstageVolume(ctx context.Context, request *csi.NodeUnstageVolumeRequest) (*csi.NodeUnstageVolumeResponse, error) {
 	volumeID := request.GetVolumeId()
 	log := d.log.Named("NodeUnstageVolume").With("volumeID", volumeID)
 	log.Debug("called", "request", fmt.Sprintf("%v", request))
@@ -206,7 +230,14 @@ func (d *Driver) NodeUnstageVolume(_ context.Context, request *csi.NodeUnstageVo
 		log.Debug("volume operation completed")
 		d.inFlight.Delete(volumeID)
 	}()
-	err := d.storeManager.Unstage(target)
+
+	release, err := d.holdTrim(ctx, volumeID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
+	err = d.storeManager.Unstage(target)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "[NodeUnstageVolume] Error unmounting volume %q mounted at %q: %v", volumeID, target, err)
 	}
@@ -427,7 +458,7 @@ func (d *Driver) NodeGetVolumeStats(_ context.Context, req *csi.NodeGetVolumeSta
 	}, nil
 }
 
-func (d *Driver) NodeExpandVolume(_ context.Context, request *csi.NodeExpandVolumeRequest) (*csi.NodeExpandVolumeResponse, error) {
+func (d *Driver) NodeExpandVolume(ctx context.Context, request *csi.NodeExpandVolumeRequest) (*csi.NodeExpandVolumeResponse, error) {
 	log := d.log.Named("NodeExpandVolume").With("volumeID", request.GetVolumeId())
 
 	log.Trace("start", "request", request.String())
@@ -453,7 +484,13 @@ func (d *Driver) NodeExpandVolume(_ context.Context, request *csi.NodeExpandVolu
 		return &csi.NodeExpandVolumeResponse{}, nil
 	}
 
-	err := d.storeManager.ResizeFS(volumePath)
+	release, err := d.holdTrim(ctx, volumeID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
+	err = d.storeManager.ResizeFS(volumePath)
 	if errors.Is(err, utils.ErrNotMounted) {
 		log.Error("the volume path is not mounted", logger.Err(err))
 		return nil, status.Error(codes.NotFound, err.Error())

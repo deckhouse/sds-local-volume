@@ -43,6 +43,7 @@ import (
 	"github.com/deckhouse/sds-local-volume/images/sds-local-volume-csi/driver"
 	"github.com/deckhouse/sds-local-volume/images/sds-local-volume-csi/pkg/kubutils"
 	"github.com/deckhouse/sds-local-volume/images/sds-local-volume-csi/pkg/metricsauth"
+	"github.com/deckhouse/sds-local-volume/images/sds-local-volume-csi/pkg/trim"
 	snc "github.com/deckhouse/sds-node-configurator/api/v1alpha1"
 )
 
@@ -166,6 +167,16 @@ func main() {
 		log.Error("create NewDriver", logger.Err(err))
 	}
 
+	var trimmer *trim.Trimmer
+	if cfgParams.ThinVolumeTrimInterval > 0 {
+		trimmer, err = trim.New(log, metricStorage, cfgParams.DriverName, cfgParams.NodeName, cfgParams.ThinVolumeTrimInterval)
+		if err != nil {
+			log.Error("unable to set up the trim of thin volumes", logger.Err(err))
+			os.Exit(1)
+		}
+		drv.SetTrimmer(trimmer)
+	}
+
 	defer cancel()
 
 	c := make(chan os.Signal, 1)
@@ -174,6 +185,10 @@ func main() {
 		<-c
 		cancel()
 	}()
+
+	if trimmer != nil {
+		go trimmer.Run(ctx)
+	}
 
 	if err := drv.Run(ctx); err != nil {
 		log.Error("[dev.Run]", logger.Err(err))

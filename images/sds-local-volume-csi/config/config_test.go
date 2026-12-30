@@ -19,6 +19,7 @@ package config
 import (
 	"os"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -50,4 +51,23 @@ func TestNewConfigReadsTheLogLevel(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, logger.TraceLevel, opts.Loglevel)
 	})
+}
+
+func TestThinVolumeTrimInterval(t *testing.T) {
+	args := os.Args
+	t.Cleanup(func() { os.Args = args })
+	os.Args = []string{"sds-local-volume-csi"}
+	t.Setenv(NodeName, "node")
+
+	for value, want := range map[string]time.Duration{"": 0, "10m": 10 * time.Minute, "24h": 24 * time.Hour} {
+		t.Setenv(ThinVolumeTrimInterval, value)
+		opts, err := NewConfig()
+		require.NoError(t, err)
+		assert.Equal(t, want, opts.ThinVolumeTrimInterval)
+	}
+	for _, value := range []string{"0s", "-1h", "daily"} {
+		t.Setenv(ThinVolumeTrimInterval, value)
+		_, err := NewConfig()
+		assert.Error(t, err, value)
+	}
 }

@@ -58,6 +58,30 @@ properties:
           Disabling the module removes its node label and CSI topology label without moving data. On a node that still hosts an `LVMVolumeGroup`, the module keeps its `storage.deckhouse.io/sds-local-volume-node` label: only the `sds-node-configurator` agent removes an `LVMVolumeGroup` and its `LVMLogicalVolume`s, and the label may be what keeps the agent on the node. Remove it with `d8 k label node <node-name> storage.deckhouse.io/sds-local-volume-node-` once they are cleaned up. On other nodes, the `sds-node-configurator` agent remains scheduled only if the `sds-replicated-volume` or `sds-elastic` node label still selects it.
 
           **Caution!** Changing this parameter does not result in data redistribution. If node with data no longer matches the `nodeSelector`, data on that node will become inaccessible.
+  thinVolumeTrim:
+    type: object
+    description: |
+      Periodic trim of the filesystems on `Thin` volumes. It returns the space freed by deleting files inside a volume to the thin pool, as `fstrim` does.
+
+      The `csi-node` component trims the mounted ext4 and xfs volumes of the module, one volume at a time on a node. Block volumes, `Thick` volumes and volumes mounted read-only are not trimmed.
+    default: {}
+    properties:
+      enabled:
+        type: boolean
+        default: true
+        description: |
+          Turns the periodic trim on.
+
+          Changing the settings of the trim restarts the `csi-node` Pods. Volumes of running Pods stay mounted.
+      interval:
+        type: string
+        pattern: '^([1-9][0-9]{1,3}m|[1-9][0-9]{0,2}h)$'
+        default: 24h
+        x-examples: ["24h", "90m"]
+        description: |
+          The longest time between two trims of the same volume, as a whole number of minutes or hours. The minimum is `10m`.
+
+          The volumes are spread evenly over the interval. The trim takes at most about a quarter of the time on a node, so if there is too much to trim in the interval, it takes longer.
   storageClassLabelIgnoredPrefixes:
     type: array
     default:

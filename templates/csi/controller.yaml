@@ -96,6 +96,10 @@ storage.deckhouse.io/sds-local-volume-node: ""
   value: d8-{{ .Chart.Name }}
 - name: METRICS_AUTHORIZATION_DAEMONSET
   value: csi-node
+{{- if .Values.sdsLocalVolume.thinVolumeTrim.enabled }}
+- name: THIN_VOLUME_TRIM_INTERVAL
+  value: {{ .Values.sdsLocalVolume.thinVolumeTrim.interval | quote }}
+{{- end }}
 {{- end }}
 
 {{- define "csi_additional_node_volumes" }}

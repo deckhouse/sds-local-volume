@@ -55,6 +55,13 @@ var (
 	version string
 )
 
+// VolumeHolder keeps the periodic trim away from a volume. Hold waits for the
+// trim call in progress on the volume for a limited time; the trim stays away
+// until release is called.
+type VolumeHolder interface {
+	Hold(ctx context.Context, volumeID string) (release func(), err error)
+}
+
 type Driver struct {
 	name                  string
 	publishInfoVolumeName string
@@ -74,6 +81,8 @@ type Driver struct {
 	cl           client.Client
 	storeManager utils.NodeStoreManager
 	inFlight     *internal.InFlight
+	// trimmer is nil when the trim of thin volumes is off.
+	trimmer VolumeHolder
 
 	csi.UnimplementedControllerServer
 	csi.UnimplementedIdentityServer
@@ -102,6 +111,12 @@ func NewDriver(csiAddress, driverName, address string, nodeName *string, log log
 		storeManager:      st,
 		inFlight:          internal.NewInFlight(log),
 	}, nil
+}
+
+// SetTrimmer makes the driver keep the trim away from a volume while it mounts,
+// unmounts or grows it. It must be called before Run.
+func (d *Driver) SetTrimmer(trimmer VolumeHolder) {
+	d.trimmer = trimmer
 }
 
 func (d *Driver) Run(ctx context.Context) error {

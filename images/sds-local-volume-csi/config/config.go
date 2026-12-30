@@ -20,6 +20,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/deckhouse/sds-common-lib/logger"
 	"github.com/deckhouse/sds-common-lib/monitoring"
@@ -30,6 +31,9 @@ const (
 	NodeName                             = "KUBE_NODE_NAME"
 	DefaultHealthProbeBindAddressEnvName = "HEALTH_PROBE_BIND_ADDRESS"
 	DefaultHealthProbeBindAddress        = ":8081"
+	// ThinVolumeTrimInterval turns the trim of thin volumes on. It is set only for
+	// the node plugin, and only if the trim is enabled in the module settings.
+	ThinVolumeTrimInterval = "THIN_VOLUME_TRIM_INTERVAL"
 )
 
 type Options struct {
@@ -41,6 +45,8 @@ type Options struct {
 	CsiAddress             string
 	DriverName             string
 	Address                string
+	// ThinVolumeTrimInterval is zero when the trim is off.
+	ThinVolumeTrimInterval time.Duration
 }
 
 func NewConfig() (*Options, error) {
@@ -59,6 +65,17 @@ func NewConfig() (*Options, error) {
 	opts.MetricsBindAddress = monitoring.BindAddressFromEnv()
 
 	opts.Loglevel = logger.VerbosityFromEnv(logger.InfoLevel)
+
+	if v := os.Getenv(ThinVolumeTrimInterval); v != "" {
+		interval, err := time.ParseDuration(v)
+		if err != nil {
+			return nil, fmt.Errorf("[NewConfig] invalid %s: %w", ThinVolumeTrimInterval, err)
+		}
+		if interval <= 0 {
+			return nil, fmt.Errorf("[NewConfig] invalid %s: %s is not positive", ThinVolumeTrimInterval, v)
+		}
+		opts.ThinVolumeTrimInterval = interval
+	}
 
 	opts.Version = "dev"
 
