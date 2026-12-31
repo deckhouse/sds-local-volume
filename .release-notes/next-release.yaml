@@ -1,8 +1,10 @@
 date: "2026-xx-xx"
-summary: ""
-highlights: []
+summary: "Snapshot restores require a StorageClass that selects the snapshot's thin pool."
+highlights:
+  - "When the driver detects a pool mismatch, the PVC event identifies the snapshot's pool."
 
 breaking:
+  - "If the snapshot's thin pool is known, the driver rejects a restore through a StorageClass that selects a different pool. Use a StorageClass that selects the snapshot's pool in its LVMVolumeGroup."
   - "New volumes are no longer created in a thin pool that is not in `spec.thinPools` of its LVMVolumeGroup, even for an existing LocalStorageClass; this includes clones and volumes restored from snapshots. Such a PersistentVolumeClaim stays `Pending`; the LVMVolumeGroup and the pool are named in its Events or in the Events of the pod. Existing volumes are mounted, extended and deleted as before."
   - "Snapshots of volumes in a thin pool that is not in `spec.thinPools` cannot be restored, and such volumes cannot be cloned, until the pool is added to `spec.thinPools`: LVM creates such a volume only in the thin pool of its source, so another LocalStorageClass does not help. The snapshots, the volumes and their data are not affected, and adding the pool to the spec makes restoring and cloning work again."
 

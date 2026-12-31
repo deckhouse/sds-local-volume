@@ -232,14 +232,16 @@ The pools are also listed in the message of the `Ready` condition, in the `<LVMV
 d8 k get lsc <lsc-name> -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}'
 ```
 
-Snapshots of volumes in such a pool cannot be restored, and its volumes cannot be cloned, until the pool is in `spec.thinPools`: LVM creates such a volume only in the thin pool of its source, so a class on another pool does not help. The snapshots, the volumes and their data are not affected: sds-node-configurator does not remove a pool that holds volumes or snapshots. Once the pool is back in the spec, restoring and cloning work again.
+Snapshots of volumes in such a pool cannot be restored, and its volumes cannot be cloned, until the pool is in `spec.thinPools`. LVM creates the new volume in the source pool. To restore a snapshot, use a StorageClass that selects the snapshot's pool in its LVMVolumeGroup. The snapshots, the volumes and their data are not affected: sds-node-configurator does not remove a pool that holds volumes or snapshots.
 
-If the source volume of a snapshot is already deleted, the module cannot tell which pool the snapshot is in and checks the pool of the class instead. Restoring such a snapshot through a class on another pool of the same LVMVolumeGroup is then not refused, but the volume is still created in the pool of the snapshot. Do not restore it that way: add the pool of the snapshot to the spec and use a class on that pool.
+The CSI driver reads the snapshot's pool from `status.actualThinPoolNameOnTheNode` of the LVMLogicalVolumeSnapshot, even if the source volume has been deleted. If the field is empty, the driver uses the source volume's pool only when it can reliably determine it. When the driver knows the snapshot's pool and it differs from the StorageClass pool, it rejects the restore and names the required pool in a PVC event. A pending PVC keeps using the StorageClass it was created with, and that StorageClass does not pick up a new pool while the PVC exists. Delete the pending PVC and create it again with a StorageClass that selects the required pool.
+
+If the driver cannot determine the pool, sds-node-configurator checks the request. Starting with the sds-node-configurator release that enforces matching pools for restores, a mismatch discovered by the agent after admission sets the LVMLogicalVolume to `Failed` and names both pools in `status.reason`.
 
 Do one of the following:
 
 - Add the pool to `spec.thinPools` of the LVMVolumeGroup, with a size not less than the current one. The warning goes away on its own, and pending volumes are created on the next attempt.
-- Create a class on a pool from the spec, copy the data to its volumes with the tools of the application or the file system, and delete the old class. Restoring a snapshot does not move data to another pool. Keep the snapshots you may need in mind: they can be restored only after the pool is added to the spec.
+- Create a class on a pool from the spec, copy the data to its volumes with the tools of the application or the file system, and delete the old class. Restoring a snapshot does not move data to another pool. If you still need the snapshots, add their pool to `spec.thinPools` and use a class that selects it when restoring.
 
 ## How do I see how much space a LocalStorageClass has left?
 
@@ -367,7 +369,7 @@ Once the VolumeSnapshotContent is gone, storage-foundation removes the remaining
 
 ## What happens to snapshots and restored volumes when one of them is deleted?
 
-Snapshots and restores are available for LVM-thin volumes only, and all of them stay in the thin pool and on the node of the source volume. If that pool is not in `spec.thinPools` of its LVMVolumeGroup, a snapshot cannot be restored until the pool is added there, see [Why does a LocalStorageClass report `ThinPoolsOutsideSpec`?](#why-does-a-localstorageclass-report-thinpoolsoutsidespec)
+Snapshots and restores are available for LVM-thin volumes only, and all of them stay in the thin pool and on the node of the source volume. To restore a snapshot, use a StorageClass that selects the snapshot's pool in its LVMVolumeGroup. If the pool is missing from `spec.thinPools`, add it first; see [Why does a LocalStorageClass report `ThinPoolsOutsideSpec`?](#why-does-a-localstorageclass-report-thinpoolsoutsidespec)
 
 - A volume restored from a snapshot is a thin snapshot of that snapshot: it shares the unchanged blocks with the snapshot and the source, and only the blocks written later take new space in the pool (copy-on-write).
 - Any order of deletion is allowed. Deleting the PVC of the source with `reclaimPolicy: Delete` removes its logical volume, and its snapshots can still be restored. A VolumeSnapshot can be deleted while a volume restored from it exists. A restored volume can be snapshotted and restored in turn.

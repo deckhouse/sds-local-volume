@@ -27,6 +27,9 @@ import (
 	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/deckhouse/sds-common-lib/logger"
@@ -92,10 +95,36 @@ func (d *Driver) refuseThinPools(ctx context.Context, log logger.Logger, request
 	return nil, err
 }
 
-// thinPoolOfSnapshot returns the thin pool the snapshot is in: the one of the
-// volume it was taken from. It is empty when that volume is deleted, since the
-// snapshot itself does not record the pool.
-func (d *Driver) thinPoolOfSnapshot(ctx context.Context, log logger.Logger, llvs *v1alpha1.LVMLogicalVolumeSnapshot) (string, error) {
+// The imported SNC API does not include status.sourceRef yet. Read it with the
+// rest of the snapshot in one request so both describe the same object revision.
+type snapshotForRestore struct {
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	Spec              v1alpha1.LVMLogicalVolumeSnapshotSpec `json:"spec"`
+	Status            *struct {
+		v1alpha1.LVMLogicalVolumeSnapshotStatus `json:",inline"`
+		SourceRef                               *corev1.ObjectReference `json:"sourceRef,omitempty"`
+	} `json:"status,omitempty"`
+}
+
+func (d *Driver) getSnapshotForRestore(ctx context.Context, name string) (*snapshotForRestore, error) {
+	raw := &unstructured.Unstructured{}
+	raw.SetGroupVersionKind(v1alpha1.SchemeGroupVersion.WithKind(sourceVolumeKindSnapshot))
+	if err := d.cl.Get(ctx, client.ObjectKey{Name: name}, raw); err != nil {
+		return nil, err
+	}
+	var snapshot snapshotForRestore
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(raw.Object, &snapshot); err != nil {
+		return nil, err
+	}
+	return &snapshot, nil
+}
+
+// thinPoolOfSnapshot prefers the recorded pool. If the origin's spec does not
+// reliably identify the pool, leave the decision to the agent that can see LVM.
+func (d *Driver) thinPoolOfSnapshot(ctx context.Context, log logger.Logger, llvs *snapshotForRestore) (string, error) {
+	if llvs.Status != nil && llvs.Status.ActualThinPoolNameOnTheNode != "" {
+		return llvs.Status.ActualThinPoolNameOnTheNode, nil
+	}
 	llv, err := utils.GetLVMLogicalVolume(ctx, d.cl, llvs.Spec.LVMLogicalVolumeName, "")
 	if kerrors.IsNotFound(err) {
 		log.Warn("the volume of the snapshot is deleted, taking the thin pool of the class for the one of the snapshot", slog.String("llvsName", llvs.Name))
@@ -104,10 +133,41 @@ func (d *Driver) thinPoolOfSnapshot(ctx context.Context, log logger.Logger, llvs
 	if err != nil {
 		return "", status.Errorf(codes.Unavailable, "unable to get the LVMLogicalVolume %s of the snapshot %s: %v", llvs.Spec.LVMLogicalVolumeName, llvs.Name, err)
 	}
-	if llv.Spec.Thin == nil {
+	// Older restores could use a different physical pool than the spec names.
+	if llv.Spec.Thin == nil || (llv.Spec.Source != nil && llv.Spec.Source.Kind == sourceVolumeKindSnapshot) {
 		return "", nil
 	}
+	if snapshotStatus := llvs.Status; snapshotStatus != nil {
+		if ref := snapshotStatus.SourceRef; ref != nil && (ref.Kind != sourceVolumeKindVolume || ref.Name != llv.Name || ref.UID != llv.UID) {
+			return "", nil
+		}
+		if snapshotStatus.ActualLVNameOnTheNode != "" && snapshotStatus.ActualLVNameOnTheNode != llv.Spec.ActualLVNameOnTheNode {
+			return "", nil
+		}
+		if snapshotStatus.NodeName != "" || snapshotStatus.ActualVGNameOnTheNode != "" {
+			location := llv.Status
+			if location == nil || (snapshotStatus.NodeName != "" && snapshotStatus.NodeName != location.NodeName) ||
+				(snapshotStatus.ActualVGNameOnTheNode != "" && snapshotStatus.ActualVGNameOnTheNode != location.ActualVGNameOnTheNode) {
+				return "", nil
+			}
+		}
+	}
 	return llv.Spec.Thin.PoolName, nil
+}
+
+func (d *Driver) refuseSnapshotPoolMismatch(ctx context.Context, log logger.Logger, request *csi.CreateVolumeRequest, lvg *v1alpha1.LVMVolumeGroup, snapshot, sourcePool, requestedPool string) (*csi.CreateVolumeResponse, error) {
+	if resp, done, err := d.existingVolume(ctx, log, request); done {
+		return resp, err
+	}
+	message := fmt.Sprintf(
+		"%s selects thin pool %q in LVMVolumeGroup %s, but the source snapshot %s is in thin pool %q. Use a StorageClass that selects thin pool %q in that group.",
+		d.describeClass(ctx, log, request), requestedPool, lvg.Name, snapshot, sourcePool, sourcePool)
+	if !thinPoolInSpec(lvg, sourcePool) {
+		message += fmt.Sprintf(" The pool %s/%s is not in spec.thinPools; first add it with a size not less than its current size.", lvg.Name, sourcePool)
+	}
+	err := status.Error(codes.FailedPrecondition, message)
+	log.Error("the snapshot is in a different thin pool", logger.Err(err))
+	return nil, err
 }
 
 // refuseSourceThinPool returns the error of a clone or a restored volume whose

@@ -29,6 +29,7 @@ import (
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
@@ -134,6 +135,138 @@ func TestCreateVolumeRefusesAThinPoolOutsideTheSpec(t *testing.T) {
 	}
 }
 
+func TestCreateVolumeChecksTheSnapshotPool(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		statusPool  string
+		originPool  string
+		wantRefusal bool
+		change      func(*v1alpha1.LVMLogicalVolume, *v1alpha1.LVMLogicalVolumeSnapshot)
+		sourceUID   string
+	}{
+		{name: "recorded pool differs, original volume is gone", statusPool: "snap-data", wantRefusal: true},
+		{name: "recorded pool matches, original spec differs", statusPool: "data", originPool: "snap-data"},
+		{name: "empty snapshot status pool, original spec differs", originPool: "snap-data", wantRefusal: true},
+		{name: "empty snapshot status pool, original spec matches", originPool: "data"},
+		{name: "unknown pool", originPool: ""},
+		{name: "original volume was restored from a snapshot", originPool: "snap-data", change: func(source *v1alpha1.LVMLogicalVolume, _ *v1alpha1.LVMLogicalVolumeSnapshot) {
+			source.Spec.Source = &v1alpha1.LVMLogicalVolumeSource{Kind: sourceVolumeKindSnapshot, Name: "old-snapshot"}
+		}},
+		{name: "original volume has been replaced under the same name", originPool: "snap-data", sourceUID: "old-uid"},
+		{name: "original volume UID matches", originPool: "snap-data", sourceUID: "current-uid", wantRefusal: true},
+		{name: "original volume has a different LVM name", originPool: "snap-data", change: func(_ *v1alpha1.LVMLogicalVolume, snapshot *v1alpha1.LVMLogicalVolumeSnapshot) {
+			snapshot.Status.ActualLVNameOnTheNode = "old-lv"
+		}},
+		{name: "original volume is on another node", originPool: "snap-data", change: func(source *v1alpha1.LVMLogicalVolume, _ *v1alpha1.LVMLogicalVolumeSnapshot) {
+			source.Status.NodeName = "n2"
+		}},
+		{name: "original volume is in another VG", originPool: "snap-data", change: func(source *v1alpha1.LVMLogicalVolume, _ *v1alpha1.LVMLogicalVolumeSnapshot) {
+			source.Status.ActualVGNameOnTheNode = "old-vg"
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			lvg := classRefLVG("lvg-n1", "n1")
+			lvg.Spec.ThinPools = append(lvg.Spec.ThinPools, v1alpha1.LVMVolumeGroupThinPoolSpec{Name: "snap-data"})
+			snapshot := &v1alpha1.LVMLogicalVolumeSnapshot{
+				ObjectMeta: metav1.ObjectMeta{Name: "snap"},
+				Spec:       v1alpha1.LVMLogicalVolumeSnapshotSpec{LVMLogicalVolumeName: "pvc-source"},
+				Status: &v1alpha1.LVMLogicalVolumeSnapshotStatus{
+					Phase: internal.LLVSStatusCreated, NodeName: "n1", ActualVGNameOnTheNode: "lsc-x",
+					ActualThinPoolNameOnTheNode: tc.statusPool, Size: resource.MustParse("64Mi"),
+				},
+			}
+			objects := []client.Object{lvg, snapshot, classPVC()}
+			if tc.originPool != "" {
+				source := existingLLV(lvg.Name)
+				source.Name = "pvc-source"
+				source.UID = "current-uid"
+				source.Spec.Thin.PoolName = tc.originPool
+				source.Status.NodeName = "n1"
+				source.Status.ActualVGNameOnTheNode = "lsc-x"
+				snapshot.Status.ActualLVNameOnTheNode = source.Spec.ActualLVNameOnTheNode
+				if tc.change != nil {
+					tc.change(source, snapshot)
+				}
+				objects = append(objects, source)
+			}
+			cl := interceptor.NewClient(newCleanupTestClient(t, objects...), interceptor.Funcs{
+				Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+					if err := c.Get(ctx, key, obj, opts...); err != nil {
+						return err
+					}
+					// The fake tracker stores the older typed snapshot, so add the
+					// new field to the API response rather than to the tracker.
+					if raw, ok := obj.(*unstructured.Unstructured); ok && tc.sourceUID != "" && raw.GetKind() == sourceVolumeKindSnapshot {
+						return unstructured.SetNestedMap(raw.Object, map[string]any{
+							"kind": sourceVolumeKindVolume, "name": snapshot.Spec.LVMLogicalVolumeName, "uid": tc.sourceUID,
+						}, "status", "sourceRef")
+					}
+					return nil
+				},
+			})
+			d := &Driver{log: logger.NewNop(), cl: cl}
+			request := fromSnapshot(pvcRequest(""), snapshot.Name)
+			resp, err := d.CreateVolume(ctx, request)
+			llv := &v1alpha1.LVMLogicalVolume{}
+			key := client.ObjectKey{Name: request.Name}
+			if tc.wantRefusal {
+				require.Equal(t, codes.FailedPrecondition, status.Code(err), "%v", err)
+				assert.ErrorContains(t, err, "source snapshot snap")
+				assert.ErrorContains(t, err, "LocalStorageClass fast")
+				assert.ErrorContains(t, err, `thin pool "data"`)
+				assert.ErrorContains(t, err, `Use a StorageClass that selects thin pool "snap-data"`)
+				assert.True(t, kerrors.IsNotFound(d.cl.Get(ctx, key, llv)), "no LVMLogicalVolume should be created")
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, request.Name, resp.Volume.VolumeId)
+			require.NoError(t, d.cl.Get(ctx, key, llv))
+			assert.Equal(t, "data", llv.Spec.Thin.PoolName)
+		})
+	}
+}
+
+func TestCreateVolumeRepeatsAnOlderRestoreInADifferentPool(t *testing.T) {
+	for _, name := range []string{"volume exists on entry", "volume appears before refusal"} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			lvg := classRefLVG("lvg-n1", "n1")
+			lvg.Spec.ThinPools = append(lvg.Spec.ThinPools, v1alpha1.LVMVolumeGroupThinPoolSpec{Name: "snap-data"})
+			llv := existingLLV(lvg.Name)
+			llv.Spec.Source = &v1alpha1.LVMLogicalVolumeSource{Kind: sourceVolumeKindSnapshot, Name: "snap"}
+			snapshot := &v1alpha1.LVMLogicalVolumeSnapshot{
+				ObjectMeta: metav1.ObjectMeta{Name: "snap"},
+				Status: &v1alpha1.LVMLogicalVolumeSnapshotStatus{
+					Phase: internal.LLVSStatusCreated, NodeName: "n1", ActualVGNameOnTheNode: "lsc-x",
+					ActualThinPoolNameOnTheNode: "snap-data", Size: resource.MustParse("64Mi"),
+				},
+			}
+			var cl client.Client
+			if name == "volume exists on entry" {
+				cl = newCleanupTestClient(t, lvg, snapshot, llv)
+			} else {
+				cl = interceptor.NewClient(newCleanupTestClient(t, lvg, snapshot), interceptor.Funcs{
+					Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+						if obj.GetObjectKind().GroupVersionKind().Kind == sourceVolumeKindSnapshot {
+							require.NoError(t, c.Create(ctx, llv))
+						}
+						return c.Get(ctx, key, obj, opts...)
+					},
+				})
+			}
+			d := &Driver{log: logger.NewNop(), cl: cl}
+			request := fromSnapshot(pvcRequest(""), snapshot.Name)
+
+			resp, err := d.CreateVolume(ctx, request)
+			require.NoError(t, err)
+			assert.Equal(t, llv.Name, resp.Volume.VolumeId)
+			assert.Equal(t, request.VolumeContentSource, resp.Volume.ContentSource)
+			assert.Equal(t, llv.Spec.Thin.PoolName, resp.Volume.VolumeContext[internal.ThinPoolNameKey])
+		})
+	}
+}
+
 // A class goes on working on its groups whose pools are in the spec.
 func TestCreateVolumeUsesTheGroupsWithThePoolInTheSpec(t *testing.T) {
 	for _, tc := range []struct{ name, node string }{{name: "immediate"}, {name: "late binding", node: "n2"}} {
@@ -214,6 +347,8 @@ func TestSourceInAThinPoolOutsideTheSpec(t *testing.T) {
 	newObjects := func() (*v1alpha1.LVMVolumeGroup, *v1alpha1.LVMLogicalVolume, *v1alpha1.LVMLogicalVolumeSnapshot) {
 		source := existingLLV("lvg-n1")
 		source.Name = "pvc-source"
+		source.Status.NodeName = "n1"
+		source.Status.ActualVGNameOnTheNode = "lsc-x"
 		return outsideSpecLVG("lvg-n1", "n1"), source, &v1alpha1.LVMLogicalVolumeSnapshot{
 			ObjectMeta: metav1.ObjectMeta{Name: "snap"},
 			Spec:       v1alpha1.LVMLogicalVolumeSnapshotSpec{ActualSnapshotNameOnTheNode: "snap", LVMLogicalVolumeName: "pvc-source"},
@@ -235,6 +370,11 @@ func TestSourceInAThinPoolOutsideTheSpec(t *testing.T) {
 			_, err := d.CreateVolume(ctx, request)
 			assert.Equal(t, codes.FailedPrecondition, status.Code(err), "%v", err)
 			assert.ErrorContains(t, err, "lvg-n1/data")
+			if name == "restore" {
+				assert.ErrorContains(t, err, `selects thin pool "other"`)
+				assert.ErrorContains(t, err, `Use a StorageClass that selects thin pool "data"`)
+				assert.ErrorContains(t, err, "lvg-n1/data is not in spec.thinPools")
+			}
 			err = d.cl.Get(ctx, client.ObjectKey{Name: "pvc-1"}, &v1alpha1.LVMLogicalVolume{})
 			assert.True(t, kerrors.IsNotFound(err), "%v", err)
 		})

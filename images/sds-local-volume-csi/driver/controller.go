@@ -243,7 +243,7 @@ func (d *Driver) CreateVolume(ctx context.Context, request *csi.CreateVolumeRequ
 			sourceVolume.Kind = sourceVolumeKindSnapshot
 			sourceVolume.Name = s.Snapshot.SnapshotId
 
-			sourceVol, err := utils.GetLVMLogicalVolumeSnapshot(ctx, d.cl, sourceVolume.Name, "")
+			sourceVol, err := d.getSnapshotForRestore(ctx, sourceVolume.Name)
 			if err != nil {
 				log.Error("unable to get the source LVMLogicalVolumeSnapshot", logger.Err(err), slog.String("sourceName", sourceVolume.Name))
 				return nil, status.Errorf(codes.NotFound, "error getting LVMLogicalVolumeSnapshot %s: %s", sourceVolume.Name, err.Error())
@@ -395,10 +395,12 @@ func (d *Driver) CreateVolume(ctx context.Context, request *csi.CreateVolumeRequ
 	log = log.With("lvg", selectedLVG.Name, "node", selectedLVG.Spec.Local.NodeName)
 
 	if sourceVolume != nil {
-		// LVM creates a clone and a restored volume in the pool of the source,
-		// whatever pool the class has.
+		requestedPool := storageClassLVGParametersMap[selectedLVG.Name]
 		if sourcePool == "" {
-			sourcePool = storageClassLVGParametersMap[selectedLVG.Name]
+			sourcePool = requestedPool
+		}
+		if sourceVolume.Kind == sourceVolumeKindSnapshot && sourcePool != requestedPool {
+			return d.refuseSnapshotPoolMismatch(ctx, log, request, selectedLVG, sourceVolume.Name, sourcePool, requestedPool)
 		}
 		if !thinPoolInSpec(selectedLVG, sourcePool) {
 			return d.refuseSourceThinPool(ctx, log, request, sourceVolume, selectedLVG.Name+"/"+sourcePool)
