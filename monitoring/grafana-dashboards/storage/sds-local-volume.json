@@ -34,20 +34,93 @@
         "type": "datasource"
       },
       {
-        "current": {},
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
         "datasource": {
           "type": "prometheus",
           "uid": "$ds_prometheus"
         },
         "definition": "label_values(sds_local_volume_local_storage_class_lvg_info, storage_class)",
         "hide": 0,
-        "includeAll": false,
+        "includeAll": true,
         "label": "LocalStorageClass",
-        "multi": false,
+        "multi": true,
         "name": "storage_class",
         "options": [],
         "query": {
           "query": "label_values(sds_local_volume_local_storage_class_lvg_info, storage_class)",
+          "refId": "StandardVariableQuery"
+        },
+        "refresh": 2,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "$ds_prometheus"
+        },
+        "definition": "label_values(sds_node_configurator_lvg_vg_size_bytes, node)",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Node",
+        "multi": true,
+        "name": "node",
+        "options": [],
+        "query": {
+          "query": "label_values(sds_node_configurator_lvg_vg_size_bytes, node)",
+          "refId": "StandardVariableQuery"
+        },
+        "refresh": 2,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "$ds_prometheus"
+        },
+        "definition": "label_values(sds_node_configurator_lvg_vg_size_bytes{node=~\"$node\"}, volume_group)",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Volume group",
+        "multi": true,
+        "name": "volume_group",
+        "options": [],
+        "query": {
+          "query": "label_values(sds_node_configurator_lvg_vg_size_bytes{node=~\"$node\"}, volume_group)",
           "refId": "StandardVariableQuery"
         },
         "refresh": 2,
@@ -68,12 +141,2485 @@
   "panels": [
     {
       "type": "row",
-      "title": "Orphaned LVMLogicalVolumes",
+      "title": "Health",
+      "collapsed": false,
+      "panels": [],
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
         "y": 0
+      }
+    },
+    {
+      "type": "stat",
+      "title": "LocalStorageClasses not Ready",
+      "description": "LocalStorageClasses whose Ready condition is not True. D8SdsLocalVolumeLocalStorageClassNotReady fires after 15 minutes of it. The Node and Volume group variables do not apply.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "count(max by (name) (sds_local_volume_local_storage_class_ready{name=~\"$storage_class\"}) == 0) or count(sds_local_volume_local_storage_class_ready{name=~\"$storage_class\"}) * 0",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 1
+      }
+    },
+    {
+      "type": "stat",
+      "title": "LVMVolumeGroups not Ready",
+      "description": "LVMVolumeGroups of the selected LocalStorageClasses whose Ready condition is not True; the table below names the condition and the reason. D8SdsNodeConfiguratorLVMVolumeGroupNotReady fires after 30 minutes of it, except for a missing node and a group being deleted. An LVMVolumeGroup that does not exist is not here, see LVMVolumeGroups without capacity data. The Volume group variable does not apply.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "count(label_replace(max by (lvm_volume_group, node, condition, reason) (sds_node_configurator_lvm_volume_group_ready{node=~\"$node\"}) == 0, \"lvg_name\", \"$1\", \"lvm_volume_group\", \"(.+)\") and on (lvg_name) sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\"}) or count(label_replace(max by (lvm_volume_group, node, condition, reason) (sds_node_configurator_lvm_volume_group_ready{node=~\"$node\"}), \"lvg_name\", \"$1\", \"lvm_volume_group\", \"(.+)\") and on (lvg_name) sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\"}) * 0",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 1
+      }
+    },
+    {
+      "type": "stat",
+      "title": "LVMLogicalVolumes not Created",
+      "description": "LVMLogicalVolumes of the whole cluster, those of other modules included, in any phase but Created: being created, resized or erased, Failed, or without a status yet (Unknown). Passing through these phases is normal, a value that stays is not; Volumes by phase and type below tells the phase. The variables do not apply.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum(max by (phase, type) (sds_local_volume_lvm_logical_volume_count{phase!=\"Created\"})) or max(sds_local_volume_orphaned_lvm_logical_volume_count{state=\"active\"}) * 0",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 1
+      }
+    },
+    {
+      "type": "stat",
+      "title": "PersistentVolumeClaims Pending",
+      "description": "Unbound PersistentVolumeClaims of the selected LocalStorageClasses. With volumeBindingMode WaitForFirstConsumer a claim waits for its pod, which is normal; a claim whose pod is Pending too has no node with enough space, or its volume could not be created: see the Events of the claim and of the pod. The Node and Volume group variables do not apply.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "count(max by (namespace, persistentvolumeclaim) (kube_persistentvolumeclaim_status_phase{phase=\"Pending\"} == 1) and on (namespace, persistentvolumeclaim) (kube_persistentvolumeclaim_info and on (storageclass) kube_storageclass_info{provisioner=\"local.csi.storage.deckhouse.io\", storageclass=~\"$storage_class\"})) or (count(kube_persistentvolumeclaim_status_phase) + count(kube_persistentvolumeclaim_info) + count(kube_storageclass_info{provisioner=\"local.csi.storage.deckhouse.io\", storageclass=~\"$storage_class\"})) * 0",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 1
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Thin pools: data used",
+      "description": "Share of each thin pool of the selected LocalStorageClasses filled with data. A pool that fills up stops every volume in it. The lines are the thresholds of D8SdsNodeConfiguratorThinPoolSpaceLow (85%) and D8SdsNodeConfiguratorThinPoolSpaceCritical (95%).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "max by (node, lvg_name, volume_group, thin_pool) (sds_node_configurator_lvg_thin_pool_used_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"}) / (max by (node, lvg_name, volume_group, thin_pool) (sds_node_configurator_lvg_thin_pool_actual_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"}) > 0) and on (lvg_name, thin_pool) sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool!=\"\"}",
+          "legendFormat": "{{node}} / {{lvg_name}} / {{thin_pool}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.85
+              },
+              {
+                "color": "red",
+                "value": 0.95
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 0,
+        "y": 5
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Thin pools: metadata used",
+      "description": "Share of the metadata of each thin pool of the selected LocalStorageClasses that is in use. A pool whose metadata is full stops even with free space for data. The lines are the thresholds of D8SdsNodeConfiguratorThinPoolMetadataSpaceLow (85%) and D8SdsNodeConfiguratorThinPoolMetadataSpaceCritical (95%).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "max by (node, lvg_name, volume_group, thin_pool) (sds_node_configurator_lvg_thin_pool_actual_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"} and on (lvg_name, thin_pool) sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool!=\"\"}) * 0 + on (node, volume_group, thin_pool) group_left () (max by (node, volume_group, thin_pool) (sds_node_configurator_lvm_thin_pool_metadata_used_percent{node=~\"$node\", volume_group=~\"$volume_group\"}) / 100)",
+          "legendFormat": "{{node}} / {{lvg_name}} / {{thin_pool}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.85
+              },
+              {
+                "color": "red",
+                "value": 0.95
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 8,
+        "y": 5
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Volume groups: space used",
+      "description": "Share used of each volume group behind the selected Thick LocalStorageClasses, thin pools left out: the space given to a thin pool is counted neither as used nor as size. A group with less than 10% of its size, or less than 1 GiB, outside thin pools is not shown. This is what D8SdsNodeConfiguratorLVMVolumeGroupSpaceLow (85%) and D8SdsNodeConfiguratorLVMVolumeGroupSpaceCritical (95%) read; the lines are their thresholds. The alerts skip the groups annotated as dedicated, this panel does not.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "clamp(1 - max by (node, lvg_name, volume_group) (sds_node_configurator_lvg_vg_free_bytes{node=~\"$node\", volume_group=~\"$volume_group\"}) / ((max by (node, lvg_name, volume_group) (sds_node_configurator_lvg_vg_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"}) - (sum by (node, lvg_name, volume_group) (max by (node, lvg_name, volume_group, thin_pool) (sds_node_configurator_lvg_thin_pool_actual_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"})) or max by (node, lvg_name, volume_group) (sds_node_configurator_lvg_vg_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"}) * 0)) > clamp_min(max by (node, lvg_name, volume_group) (sds_node_configurator_lvg_vg_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"}) * 0.1, 1073741824)), 0, 1) and on (lvg_name) sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool=\"\"}",
+          "legendFormat": "{{node}} / {{lvg_name}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.85
+              },
+              {
+                "color": "red",
+                "value": 0.95
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 16,
+        "y": 5
+      }
+    },
+    {
+      "type": "table",
+      "title": "Which LVMVolumeGroups are not Ready",
+      "description": "One row per LVMVolumeGroup of the selected LocalStorageClasses that is not Ready, with the condition that decides it and its reason. Empty when all of them are Ready. The Volume group variable does not apply.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "label_replace(max by (lvm_volume_group, node, condition, reason) (sds_node_configurator_lvm_volume_group_ready{node=~\"$node\"}) == 0, \"lvg_name\", \"$1\", \"lvm_volume_group\", \"(.+)\") and on (lvg_name) sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\"}",
+          "format": "table",
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto"
+          },
+          "noValue": "None reported"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value": true,
+              "lvg_name": true
+            },
+            "indexByName": {
+              "node": 0,
+              "lvm_volume_group": 1,
+              "condition": 2,
+              "reason": 3
+            },
+            "renameByName": {
+              "node": "Node",
+              "lvm_volume_group": "LVMVolumeGroup",
+              "condition": "Condition",
+              "reason": "Reason"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "fields": {},
+            "sort": [
+              {
+                "desc": false,
+                "field": "Node"
+              }
+            ]
+          }
+        }
+      ],
+      "gridPos": {
+        "h": 5,
+        "w": 24,
+        "x": 0,
+        "y": 14
+      }
+    },
+    {
+      "type": "row",
+      "title": "Capacity by LocalStorageClass",
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 19
+      },
+      "collapsed": false
+    },
+    {
+      "type": "stat",
+      "title": "Thick: volume group size",
+      "description": "Total size of the volume groups of the selected LocalStorageClasses. Empty for a Thin class.",
+      "gridPos": {
+        "h": 3,
+        "w": 5,
+        "x": 0,
+        "y": 20
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum(sds_node_configurator_lvg_vg_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"} * on (lvg_name) group_left () max by (lvg_name) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool=\"\"}))",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Thick: free",
+      "description": "Free space left in the volume groups of the selected LocalStorageClasses: what new Thick volumes of the class can still take. Empty for a Thin class.",
+      "gridPos": {
+        "h": 3,
+        "w": 5,
+        "x": 5,
+        "y": 20
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum(sds_node_configurator_lvg_vg_free_bytes{node=~\"$node\", volume_group=~\"$volume_group\"} * on (lvg_name) group_left () max by (lvg_name) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool=\"\"}))",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Thick: used",
+      "description": "Share of the volume groups of the selected LocalStorageClasses that is taken. It counts everything in the volume groups, not only the volumes of the class: thin pools and the volumes of other classes on the same volume groups as well. Empty for a Thin class.",
+      "gridPos": {
+        "h": 3,
+        "w": 5,
+        "x": 10,
+        "y": 20
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "1 - sum(sds_node_configurator_lvg_vg_free_bytes{node=~\"$node\", volume_group=~\"$volume_group\"} * on (lvg_name) group_left () max by (lvg_name) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool=\"\"})) / sum(sds_node_configurator_lvg_vg_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"} * on (lvg_name) group_left () max by (lvg_name) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool=\"\"}))",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "orange",
+                "value": 0.85
+              },
+              {
+                "color": "red",
+                "value": 0.95
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "LVMVolumeGroups without capacity data",
+      "description": "LVMVolumeGroups (thin pools for a Thin class) the selected LocalStorageClasses use that sds-node-configurator reports no capacity for: the LVMVolumeGroup does not exist, its volume group or thin pool has not been created yet, or the agent on its node is not running. The figures above leave them out. The Node and Volume group variables do not apply.",
+      "gridPos": {
+        "h": 3,
+        "w": 9,
+        "x": 15,
+        "y": 20
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "((count(max by (lvg_name) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool=\"\"}) unless on (lvg_name) sds_node_configurator_lvg_vg_size_bytes > 0)) or vector(0)) + ((count(max by (lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool!=\"\"}) unless on (lvg_name, thin_pool) sds_node_configurator_lvg_thin_pool_actual_size_bytes > 0)) or vector(0))",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Thin: pool size",
+      "description": "Total size of the thin pools of the selected LocalStorageClasses. Empty for a Thick class.",
+      "gridPos": {
+        "h": 3,
+        "w": 8,
+        "x": 0,
+        "y": 23
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum((sds_node_configurator_lvg_thin_pool_actual_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"}) * on (lvg_name, thin_pool) group_left () max by (lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool!=\"\"}))",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Thin: data used",
+      "description": "Share of the thin pools of the selected LocalStorageClasses filled with data. A thin pool that fills up stops every volume in it, whatever the allocation figures say. Empty for a Thick class.",
+      "gridPos": {
+        "h": 3,
+        "w": 8,
+        "x": 8,
+        "y": 23
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum((sds_node_configurator_lvg_thin_pool_used_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"}) * on (lvg_name, thin_pool) group_left () max by (lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool!=\"\"})) / sum((sds_node_configurator_lvg_thin_pool_actual_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"}) * on (lvg_name, thin_pool) group_left () max by (lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool!=\"\"}))",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "orange",
+                "value": 0.85
+              },
+              {
+                "color": "red",
+                "value": 0.95
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Thin: free on disk",
+      "description": "Space physically free in the thin pools of the selected LocalStorageClasses: pool size minus the data written into it, per thin pool, summed. A block shared by a volume, its snapshots and the volumes restored from them is counted once, so unlike the space free by allocationLimit this figure does not count a snapshot at the full size of its source. It does not include the metadata of the pool. When it reaches zero, every volume in the pool stops. Empty for a Thick class.",
+      "gridPos": {
+        "h": 3,
+        "w": 8,
+        "x": 16,
+        "y": 23
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum((clamp_min(sds_node_configurator_lvg_thin_pool_actual_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"} - sds_node_configurator_lvg_thin_pool_used_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"}, 0)) * on (lvg_name, thin_pool) group_left () max by (lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool!=\"\"}))",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Thin: allocation limit",
+      "description": "How much can be allocated to volumes in the thin pools of the selected LocalStorageClasses: the pool size times the allocationLimit of each thin pool of the LVMVolumeGroup (150% by default). Empty for a Thick class.",
+      "gridPos": {
+        "h": 3,
+        "w": 8,
+        "x": 0,
+        "y": 26
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum((sds_node_configurator_lvg_thin_pool_allocation_limit_bytes{node=~\"$node\", volume_group=~\"$volume_group\"}) * on (lvg_name, thin_pool) group_left () max by (lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool!=\"\"}))",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Thin: allocated to volumes",
+      "description": "Sum of the sizes of the volumes created in the thin pools of the selected LocalStorageClasses: the virtual size they were requested with, not the data written into them. Empty for a Thick class.",
+      "gridPos": {
+        "h": 3,
+        "w": 8,
+        "x": 8,
+        "y": 26
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum((sds_node_configurator_lvg_thin_pool_allocated_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"}) * on (lvg_name, thin_pool) group_left () max by (lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool!=\"\"}))",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Thin: free by allocationLimit",
+      "description": "What new volumes of the selected LocalStorageClasses can still be given: allocation limit minus allocated, per thin pool, a pool already past its limit counting as zero. This is the space the module provisions against, so overprovisioning is taken into account. It says nothing about the data the pool can still hold; see Thin: data used. Empty for a Thick class.",
+      "gridPos": {
+        "h": 3,
+        "w": 8,
+        "x": 16,
+        "y": 26
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum((clamp_min(sds_node_configurator_lvg_thin_pool_allocation_limit_bytes{node=~\"$node\", volume_group=~\"$volume_group\"} - sds_node_configurator_lvg_thin_pool_allocated_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"}, 0)) * on (lvg_name, thin_pool) group_left () max by (lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool!=\"\"}))",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Capacity of the class over time",
+      "description": "Thick series are the volume groups of the selected LocalStorageClasses, Thin series their thin pools. A single class has data in only one of the two sets.",
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 29
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum(sds_node_configurator_lvg_vg_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"} * on (lvg_name) group_left () max by (lvg_name) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool=\"\"}))",
+          "legendFormat": "Thick: volume group size",
+          "refId": "A"
+        },
+        {
+          "expr": "sum(sds_node_configurator_lvg_vg_free_bytes{node=~\"$node\", volume_group=~\"$volume_group\"} * on (lvg_name) group_left () max by (lvg_name) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool=\"\"}))",
+          "legendFormat": "Thick: free",
+          "refId": "B"
+        },
+        {
+          "expr": "sum((sds_node_configurator_lvg_thin_pool_actual_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"}) * on (lvg_name, thin_pool) group_left () max by (lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool!=\"\"}))",
+          "legendFormat": "Thin: pool size",
+          "refId": "C"
+        },
+        {
+          "expr": "sum((sds_node_configurator_lvg_thin_pool_allocation_limit_bytes{node=~\"$node\", volume_group=~\"$volume_group\"}) * on (lvg_name, thin_pool) group_left () max by (lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool!=\"\"}))",
+          "legendFormat": "Thin: allocation limit",
+          "refId": "D"
+        },
+        {
+          "expr": "sum((sds_node_configurator_lvg_thin_pool_allocated_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"}) * on (lvg_name, thin_pool) group_left () max by (lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool!=\"\"}))",
+          "legendFormat": "Thin: allocated to volumes",
+          "refId": "E"
+        },
+        {
+          "expr": "sum((sds_node_configurator_lvg_thin_pool_used_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"}) * on (lvg_name, thin_pool) group_left () max by (lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool!=\"\"}))",
+          "legendFormat": "Thin: data used",
+          "refId": "F"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "lineWidth": 1,
+            "showPoints": "never"
+          },
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Filesystem usage by LocalStorageClass",
+      "description": "Share used of the filesystems on the mounted volumes of each LocalStorageClass, as kubelet reports it. This is what the workloads see, not what the volume groups and thin pools hold. Block volumes have no filesystem and are left out. The Volume group variable does not apply.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "1 - sum by (storageclass) (max by (namespace, persistentvolumeclaim, node) (kubelet_volume_stats_available_bytes{node=~\"$node\"}) * on (namespace, persistentvolumeclaim) group_left (storageclass) max by (namespace, persistentvolumeclaim, storageclass) (label_replace(kube_persistentvolumeclaim_info{storageclass=~\"$storage_class\", volumemode!=\"Block\"}, \"persistentvolume\", \"$1\", \"volumename\", \"(.+)\") and on (persistentvolume) kube_persistentvolume_info{csi_driver=\"local.csi.storage.deckhouse.io\"})) / sum by (storageclass) (max by (namespace, persistentvolumeclaim, node) (kubelet_volume_stats_capacity_bytes{node=~\"$node\"}) * on (namespace, persistentvolumeclaim) group_left (storageclass) max by (namespace, persistentvolumeclaim, storageclass) (label_replace(kube_persistentvolumeclaim_info{storageclass=~\"$storage_class\", volumemode!=\"Block\"}, \"persistentvolume\", \"$1\", \"volumename\", \"(.+)\") and on (persistentvolume) kube_persistentvolume_info{csi_driver=\"local.csi.storage.deckhouse.io\"}))",
+          "legendFormat": "{{storageclass}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.85
+              },
+              {
+                "color": "red",
+                "value": 0.95
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 29
+      }
+    },
+    {
+      "type": "table",
+      "title": "Volume groups and thin pools of the class",
+      "description": "One row per LVMVolumeGroup of the selected LocalStorageClasses, and per thin pool for a Thin class. For a Thick class Size and Free are those of the volume group and Used is the difference. For a Thin class Size is the thin pool, Allocated the virtual size of its volumes, Allocation limit the pool size times allocationLimit, Free what is left under that limit, Free on disk the space physically free in the pool (empty for a Thick class), and Used the data written into the pool. Data used and Metadata used are the shares of the thin pool, empty for a Thick class. A volume group with thin pools has a row of its own when a Thick class uses it, and its Size then includes the pools.",
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 38
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "max by (node, lvg_name, volume_group, thin_pool) (sds_node_configurator_lvg_vg_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"} * on (lvg_name) group_left () max by (lvg_name) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool=\"\"}) or (sds_node_configurator_lvg_thin_pool_actual_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"}) * on (lvg_name, thin_pool) group_left () max by (lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool!=\"\"}))",
+          "format": "table",
+          "instant": true,
+          "refId": "Size"
+        },
+        {
+          "expr": "max by (node, lvg_name, volume_group, thin_pool) ((sds_node_configurator_lvg_thin_pool_allocated_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"}) * on (lvg_name, thin_pool) group_left () max by (lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool!=\"\"}))",
+          "format": "table",
+          "instant": true,
+          "refId": "Allocated"
+        },
+        {
+          "expr": "max by (node, lvg_name, volume_group, thin_pool) ((sds_node_configurator_lvg_thin_pool_allocation_limit_bytes{node=~\"$node\", volume_group=~\"$volume_group\"}) * on (lvg_name, thin_pool) group_left () max by (lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool!=\"\"}))",
+          "format": "table",
+          "instant": true,
+          "refId": "Limit"
+        },
+        {
+          "expr": "max by (node, lvg_name, volume_group, thin_pool) (sds_node_configurator_lvg_vg_free_bytes{node=~\"$node\", volume_group=~\"$volume_group\"} * on (lvg_name) group_left () max by (lvg_name) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool=\"\"}) or (clamp_min(sds_node_configurator_lvg_thin_pool_allocation_limit_bytes{node=~\"$node\", volume_group=~\"$volume_group\"} - sds_node_configurator_lvg_thin_pool_allocated_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"}, 0)) * on (lvg_name, thin_pool) group_left () max by (lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool!=\"\"}))",
+          "format": "table",
+          "instant": true,
+          "refId": "Free"
+        },
+        {
+          "expr": "max by (node, lvg_name, volume_group, thin_pool) ((clamp_min(sds_node_configurator_lvg_thin_pool_actual_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"} - sds_node_configurator_lvg_thin_pool_used_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"}, 0)) * on (lvg_name, thin_pool) group_left () max by (lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool!=\"\"}))",
+          "format": "table",
+          "instant": true,
+          "refId": "FreeOnDisk"
+        },
+        {
+          "expr": "max by (node, lvg_name, volume_group, thin_pool) (((sds_node_configurator_lvg_vg_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"} * on (lvg_name) group_left () max by (lvg_name) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool=\"\"})) - (sds_node_configurator_lvg_vg_free_bytes{node=~\"$node\", volume_group=~\"$volume_group\"} * on (lvg_name) group_left () max by (lvg_name) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool=\"\"}))) or (sds_node_configurator_lvg_thin_pool_used_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"}) * on (lvg_name, thin_pool) group_left () max by (lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool!=\"\"}))",
+          "format": "table",
+          "instant": true,
+          "refId": "Used"
+        },
+        {
+          "expr": "max by (node, lvg_name, volume_group, thin_pool) (sds_node_configurator_lvg_thin_pool_used_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"}) / (max by (node, lvg_name, volume_group, thin_pool) (sds_node_configurator_lvg_thin_pool_actual_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"}) > 0) and on (lvg_name, thin_pool) sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool!=\"\"}",
+          "format": "table",
+          "instant": true,
+          "refId": "DataUsed"
+        },
+        {
+          "expr": "max by (node, lvg_name, volume_group, thin_pool) (sds_node_configurator_lvg_thin_pool_actual_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\"} and on (lvg_name, thin_pool) sds_local_volume_local_storage_class_lvg_info{storage_class=~\"$storage_class\", thin_pool!=\"\"}) * 0 + on (node, volume_group, thin_pool) group_left () (max by (node, volume_group, thin_pool) (sds_node_configurator_lvm_thin_pool_metadata_used_percent{node=~\"$node\", volume_group=~\"$volume_group\"}) / 100)",
+          "format": "table",
+          "instant": true,
+          "refId": "MetadataUsed"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto"
+          },
+          "unit": "bytes"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Data used"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 0.85
+                    },
+                    {
+                      "color": "red",
+                      "value": 0.95
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Metadata used"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 0.85
+                    },
+                    {
+                      "color": "red",
+                      "value": 0.95
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "LVMVolumeGroup"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 155
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Volume group"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 120
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Thin pool"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 85
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Size"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Used"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Free on disk"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 105
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Allocated"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 85
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Allocation limit"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Free"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      },
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "node": 0,
+              "lvg_name": 1,
+              "volume_group": 2,
+              "thin_pool": 3,
+              "Value #DataUsed": 4,
+              "Value #MetadataUsed": 5,
+              "Value #Size": 6,
+              "Value #Used": 7,
+              "Value #FreeOnDisk": 8,
+              "Value #Allocated": 9,
+              "Value #Limit": 10,
+              "Value #Free": 11
+            },
+            "renameByName": {
+              "node": "Node",
+              "lvg_name": "LVMVolumeGroup",
+              "volume_group": "Volume group",
+              "thin_pool": "Thin pool",
+              "Value #Size": "Size",
+              "Value #Allocated": "Allocated",
+              "Value #Limit": "Allocation limit",
+              "Value #Free": "Free",
+              "Value #Used": "Used",
+              "Value #FreeOnDisk": "Free on disk",
+              "Value #DataUsed": "Data used",
+              "Value #MetadataUsed": "Metadata used"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "fields": {},
+            "sort": [
+              {
+                "desc": false,
+                "field": "Node"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "Fullest PersistentVolumeClaims",
+      "description": "The 20 mounted filesystem volumes of the module with the largest share of space used, as kubelet reports it. Block volumes are left out. The colors change at 85% and 95%, the default thresholds of the extended-monitoring alerts on PersistentVolumeClaims. The Volume group variable does not apply.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "topk(20, (1 - max by (namespace, persistentvolumeclaim, node) (kubelet_volume_stats_available_bytes{node=~\"$node\"}) / (max by (namespace, persistentvolumeclaim, node) (kubelet_volume_stats_capacity_bytes{node=~\"$node\"}) > 0)) * on (namespace, persistentvolumeclaim) group_left (storageclass) max by (namespace, persistentvolumeclaim, storageclass) (label_replace(kube_persistentvolumeclaim_info{storageclass=~\"$storage_class\", volumemode!=\"Block\"}, \"persistentvolume\", \"$1\", \"volumename\", \"(.+)\") and on (persistentvolume) kube_persistentvolume_info{csi_driver=\"local.csi.storage.deckhouse.io\"}))",
+          "format": "table",
+          "instant": true,
+          "refId": "Used"
+        },
+        {
+          "expr": "max by (namespace, persistentvolumeclaim, node) (kubelet_volume_stats_available_bytes{node=~\"$node\"}) * on (namespace, persistentvolumeclaim) group_left (storageclass) max by (namespace, persistentvolumeclaim, storageclass) (label_replace(kube_persistentvolumeclaim_info{storageclass=~\"$storage_class\", volumemode!=\"Block\"}, \"persistentvolume\", \"$1\", \"volumename\", \"(.+)\") and on (persistentvolume) kube_persistentvolume_info{csi_driver=\"local.csi.storage.deckhouse.io\"}) and on (namespace, persistentvolumeclaim) topk(20, (1 - max by (namespace, persistentvolumeclaim, node) (kubelet_volume_stats_available_bytes{node=~\"$node\"}) / (max by (namespace, persistentvolumeclaim, node) (kubelet_volume_stats_capacity_bytes{node=~\"$node\"}) > 0)) * on (namespace, persistentvolumeclaim) group_left (storageclass) max by (namespace, persistentvolumeclaim, storageclass) (label_replace(kube_persistentvolumeclaim_info{storageclass=~\"$storage_class\", volumemode!=\"Block\"}, \"persistentvolume\", \"$1\", \"volumename\", \"(.+)\") and on (persistentvolume) kube_persistentvolume_info{csi_driver=\"local.csi.storage.deckhouse.io\"}))",
+          "format": "table",
+          "instant": true,
+          "refId": "Available"
+        },
+        {
+          "expr": "max by (namespace, persistentvolumeclaim, node) (kubelet_volume_stats_capacity_bytes{node=~\"$node\"}) * on (namespace, persistentvolumeclaim) group_left (storageclass) max by (namespace, persistentvolumeclaim, storageclass) (label_replace(kube_persistentvolumeclaim_info{storageclass=~\"$storage_class\", volumemode!=\"Block\"}, \"persistentvolume\", \"$1\", \"volumename\", \"(.+)\") and on (persistentvolume) kube_persistentvolume_info{csi_driver=\"local.csi.storage.deckhouse.io\"}) and on (namespace, persistentvolumeclaim) topk(20, (1 - max by (namespace, persistentvolumeclaim, node) (kubelet_volume_stats_available_bytes{node=~\"$node\"}) / (max by (namespace, persistentvolumeclaim, node) (kubelet_volume_stats_capacity_bytes{node=~\"$node\"}) > 0)) * on (namespace, persistentvolumeclaim) group_left (storageclass) max by (namespace, persistentvolumeclaim, storageclass) (label_replace(kube_persistentvolumeclaim_info{storageclass=~\"$storage_class\", volumemode!=\"Block\"}, \"persistentvolume\", \"$1\", \"volumename\", \"(.+)\") and on (persistentvolume) kube_persistentvolume_info{csi_driver=\"local.csi.storage.deckhouse.io\"}))",
+          "format": "table",
+          "instant": true,
+          "refId": "Capacity"
+        },
+        {
+          "expr": "(1 - max by (namespace, persistentvolumeclaim, node) (kubelet_volume_stats_inodes_free{node=~\"$node\"}) / (max by (namespace, persistentvolumeclaim, node) (kubelet_volume_stats_inodes{node=~\"$node\"}) > 0)) * on (namespace, persistentvolumeclaim) group_left (storageclass) max by (namespace, persistentvolumeclaim, storageclass) (label_replace(kube_persistentvolumeclaim_info{storageclass=~\"$storage_class\", volumemode!=\"Block\"}, \"persistentvolume\", \"$1\", \"volumename\", \"(.+)\") and on (persistentvolume) kube_persistentvolume_info{csi_driver=\"local.csi.storage.deckhouse.io\"}) and on (namespace, persistentvolumeclaim) topk(20, (1 - max by (namespace, persistentvolumeclaim, node) (kubelet_volume_stats_available_bytes{node=~\"$node\"}) / (max by (namespace, persistentvolumeclaim, node) (kubelet_volume_stats_capacity_bytes{node=~\"$node\"}) > 0)) * on (namespace, persistentvolumeclaim) group_left (storageclass) max by (namespace, persistentvolumeclaim, storageclass) (label_replace(kube_persistentvolumeclaim_info{storageclass=~\"$storage_class\", volumemode!=\"Block\"}, \"persistentvolume\", \"$1\", \"volumename\", \"(.+)\") and on (persistentvolume) kube_persistentvolume_info{csi_driver=\"local.csi.storage.deckhouse.io\"}))",
+          "format": "table",
+          "instant": true,
+          "refId": "Inodes"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto"
+          },
+          "unit": "bytes"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Used"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 0.85
+                    },
+                    {
+                      "color": "red",
+                      "value": 0.95
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "custom.width",
+                "value": 90
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Inodes used"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 0.85
+                    },
+                    {
+                      "color": "red",
+                      "value": 0.95
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "custom.width",
+                "value": 120
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "LocalStorageClass"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 180
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Available"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Capacity"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      },
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "namespace": 0,
+              "persistentvolumeclaim": 1,
+              "storageclass": 2,
+              "node": 3,
+              "Value #Used": 4,
+              "Value #Available": 5,
+              "Value #Capacity": 6,
+              "Value #Inodes": 7
+            },
+            "renameByName": {
+              "namespace": "Namespace",
+              "persistentvolumeclaim": "PersistentVolumeClaim",
+              "storageclass": "LocalStorageClass",
+              "node": "Node",
+              "Value #Used": "Used",
+              "Value #Available": "Available",
+              "Value #Capacity": "Capacity",
+              "Value #Inodes": "Inodes used"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "fields": {},
+            "sort": [
+              {
+                "desc": true,
+                "field": "Used"
+              }
+            ]
+          }
+        }
+      ],
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 47
+      }
+    },
+    {
+      "type": "row",
+      "title": "Performance",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 56
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Busiest volumes: IOPS",
+      "description": "Reads and writes per second of the 10 busiest volumes of the module at each moment, measured on the logical volume. Empty when node-exporter does not report the names of logical volumes, as on Deckhouse 1.76 and earlier.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "topk(10, max by (node, device) (rate(node_disk_reads_completed_total{node=~\"$node\", device=~\"dm-.*\"}[$__rate_interval]) + rate(node_disk_writes_completed_total{node=~\"$node\", device=~\"dm-.*\"}[$__rate_interval])) * on (node, device) group_left (claim_namespace, name) (max by (node, device, csi_volume_handle) (label_replace(node_disk_device_mapper_info{node=~\"$node\", name=~\".+-pvc--[0-9a-f-]+\"}, \"csi_volume_handle\", \"pvc-$1-$2-$3-$4-$5\", \"name\", \".+-pvc--([0-9a-f]+)--([0-9a-f]+)--([0-9a-f]+)--([0-9a-f]+)--([0-9a-f]+)\")) * on (node, csi_volume_handle) group_left (volume_group) max by (node, csi_volume_handle, volume_group) (label_replace(sds_node_configurator_lvm_logical_volume_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\", logical_volume=~\"pvc-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\"} * 0 + 1, \"csi_volume_handle\", \"$1\", \"logical_volume\", \"(.+)\")) * on (csi_volume_handle) group_left (claim_namespace, name) max by (csi_volume_handle, claim_namespace, name) (kube_persistentvolume_info{csi_driver=\"local.csi.storage.deckhouse.io\", storageclass=~\"$storage_class\"} * on (persistentvolume) group_left (claim_namespace, name) max by (persistentvolume, claim_namespace, name) (kube_persistentvolume_claim_ref))))",
+          "legendFormat": "{{claim_namespace}}/{{name}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "unit": "iops",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 0,
+        "y": 57
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Busiest volumes: throughput",
+      "description": "Bytes read and written per second by the 10 busiest volumes of the module at each moment, measured on the logical volume. Empty when node-exporter does not report the names of logical volumes, as on Deckhouse 1.76 and earlier.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "topk(10, max by (node, device) (rate(node_disk_read_bytes_total{node=~\"$node\", device=~\"dm-.*\"}[$__rate_interval]) + rate(node_disk_written_bytes_total{node=~\"$node\", device=~\"dm-.*\"}[$__rate_interval])) * on (node, device) group_left (claim_namespace, name) (max by (node, device, csi_volume_handle) (label_replace(node_disk_device_mapper_info{node=~\"$node\", name=~\".+-pvc--[0-9a-f-]+\"}, \"csi_volume_handle\", \"pvc-$1-$2-$3-$4-$5\", \"name\", \".+-pvc--([0-9a-f]+)--([0-9a-f]+)--([0-9a-f]+)--([0-9a-f]+)--([0-9a-f]+)\")) * on (node, csi_volume_handle) group_left (volume_group) max by (node, csi_volume_handle, volume_group) (label_replace(sds_node_configurator_lvm_logical_volume_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\", logical_volume=~\"pvc-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\"} * 0 + 1, \"csi_volume_handle\", \"$1\", \"logical_volume\", \"(.+)\")) * on (csi_volume_handle) group_left (claim_namespace, name) max by (csi_volume_handle, claim_namespace, name) (kube_persistentvolume_info{csi_driver=\"local.csi.storage.deckhouse.io\", storageclass=~\"$storage_class\"} * on (persistentvolume) group_left (claim_namespace, name) max by (persistentvolume, claim_namespace, name) (kube_persistentvolume_claim_ref))))",
+          "legendFormat": "{{claim_namespace}}/{{name}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "unit": "Bps",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 8,
+        "y": 57
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Slowest volumes: average latency",
+      "description": "Average time of one read or write on the 10 slowest volumes of the module at each moment, queueing in the device included. A volume without I/O is not shown. Empty when node-exporter does not report the names of logical volumes, as on Deckhouse 1.76 and earlier.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "topk(10, (max by (node, device) (rate(node_disk_read_time_seconds_total{node=~\"$node\", device=~\"dm-.*\"}[$__rate_interval]) + rate(node_disk_write_time_seconds_total{node=~\"$node\", device=~\"dm-.*\"}[$__rate_interval])) / (max by (node, device) (rate(node_disk_reads_completed_total{node=~\"$node\", device=~\"dm-.*\"}[$__rate_interval]) + rate(node_disk_writes_completed_total{node=~\"$node\", device=~\"dm-.*\"}[$__rate_interval])) > 0)) * on (node, device) group_left (claim_namespace, name) (max by (node, device, csi_volume_handle) (label_replace(node_disk_device_mapper_info{node=~\"$node\", name=~\".+-pvc--[0-9a-f-]+\"}, \"csi_volume_handle\", \"pvc-$1-$2-$3-$4-$5\", \"name\", \".+-pvc--([0-9a-f]+)--([0-9a-f]+)--([0-9a-f]+)--([0-9a-f]+)--([0-9a-f]+)\")) * on (node, csi_volume_handle) group_left (volume_group) max by (node, csi_volume_handle, volume_group) (label_replace(sds_node_configurator_lvm_logical_volume_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\", logical_volume=~\"pvc-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\"} * 0 + 1, \"csi_volume_handle\", \"$1\", \"logical_volume\", \"(.+)\")) * on (csi_volume_handle) group_left (claim_namespace, name) max by (csi_volume_handle, claim_namespace, name) (kube_persistentvolume_info{csi_driver=\"local.csi.storage.deckhouse.io\", storageclass=~\"$storage_class\"} * on (persistentvolume) group_left (claim_namespace, name) max by (persistentvolume, claim_namespace, name) (kube_persistentvolume_claim_ref))))",
+          "legendFormat": "{{claim_namespace}}/{{name}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 16,
+        "y": 57
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "IOPS by node and volume group",
+      "description": "Reads and writes per second of all volumes of the module, summed per node and volume group. Other users of the same volume group are not counted. Empty when node-exporter does not report the names of logical volumes, as on Deckhouse 1.76 and earlier.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum by (node, volume_group) (max by (node, device) (rate(node_disk_reads_completed_total{node=~\"$node\", device=~\"dm-.*\"}[$__rate_interval]) + rate(node_disk_writes_completed_total{node=~\"$node\", device=~\"dm-.*\"}[$__rate_interval])) * on (node, device) group_left (volume_group) (max by (node, device, csi_volume_handle) (label_replace(node_disk_device_mapper_info{node=~\"$node\", name=~\".+-pvc--[0-9a-f-]+\"}, \"csi_volume_handle\", \"pvc-$1-$2-$3-$4-$5\", \"name\", \".+-pvc--([0-9a-f]+)--([0-9a-f]+)--([0-9a-f]+)--([0-9a-f]+)--([0-9a-f]+)\")) * on (node, csi_volume_handle) group_left (volume_group) max by (node, csi_volume_handle, volume_group) (label_replace(sds_node_configurator_lvm_logical_volume_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\", logical_volume=~\"pvc-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\"} * 0 + 1, \"csi_volume_handle\", \"$1\", \"logical_volume\", \"(.+)\")) * on (csi_volume_handle) group_left (claim_namespace, name) max by (csi_volume_handle, claim_namespace, name) (kube_persistentvolume_info{csi_driver=\"local.csi.storage.deckhouse.io\", storageclass=~\"$storage_class\"} * on (persistentvolume) group_left (claim_namespace, name) max by (persistentvolume, claim_namespace, name) (kube_persistentvolume_claim_ref))))",
+          "legendFormat": "{{node}} / {{volume_group}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "unit": "iops",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 66
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Throughput by node and volume group",
+      "description": "Bytes read and written per second by all volumes of the module, summed per node and volume group. Other users of the same volume group are not counted. Empty when node-exporter does not report the names of logical volumes, as on Deckhouse 1.76 and earlier.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum by (node, volume_group) (max by (node, device) (rate(node_disk_read_bytes_total{node=~\"$node\", device=~\"dm-.*\"}[$__rate_interval]) + rate(node_disk_written_bytes_total{node=~\"$node\", device=~\"dm-.*\"}[$__rate_interval])) * on (node, device) group_left (volume_group) (max by (node, device, csi_volume_handle) (label_replace(node_disk_device_mapper_info{node=~\"$node\", name=~\".+-pvc--[0-9a-f-]+\"}, \"csi_volume_handle\", \"pvc-$1-$2-$3-$4-$5\", \"name\", \".+-pvc--([0-9a-f]+)--([0-9a-f]+)--([0-9a-f]+)--([0-9a-f]+)--([0-9a-f]+)\")) * on (node, csi_volume_handle) group_left (volume_group) max by (node, csi_volume_handle, volume_group) (label_replace(sds_node_configurator_lvm_logical_volume_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\", logical_volume=~\"pvc-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\"} * 0 + 1, \"csi_volume_handle\", \"$1\", \"logical_volume\", \"(.+)\")) * on (csi_volume_handle) group_left (claim_namespace, name) max by (csi_volume_handle, claim_namespace, name) (kube_persistentvolume_info{csi_driver=\"local.csi.storage.deckhouse.io\", storageclass=~\"$storage_class\"} * on (persistentvolume) group_left (claim_namespace, name) max by (persistentvolume, claim_namespace, name) (kube_persistentvolume_claim_ref))))",
+          "legendFormat": "{{node}} / {{volume_group}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "unit": "Bps",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 66
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Average latency by node and volume group",
+      "description": "Average time of one read or write across all volumes of the module, per node and volume group. One slow group against the others points at its disks. Empty when node-exporter does not report the names of logical volumes, as on Deckhouse 1.76 and earlier.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum by (node, volume_group) (max by (node, device) (rate(node_disk_read_time_seconds_total{node=~\"$node\", device=~\"dm-.*\"}[$__rate_interval]) + rate(node_disk_write_time_seconds_total{node=~\"$node\", device=~\"dm-.*\"}[$__rate_interval])) * on (node, device) group_left (volume_group) (max by (node, device, csi_volume_handle) (label_replace(node_disk_device_mapper_info{node=~\"$node\", name=~\".+-pvc--[0-9a-f-]+\"}, \"csi_volume_handle\", \"pvc-$1-$2-$3-$4-$5\", \"name\", \".+-pvc--([0-9a-f]+)--([0-9a-f]+)--([0-9a-f]+)--([0-9a-f]+)--([0-9a-f]+)\")) * on (node, csi_volume_handle) group_left (volume_group) max by (node, csi_volume_handle, volume_group) (label_replace(sds_node_configurator_lvm_logical_volume_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\", logical_volume=~\"pvc-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\"} * 0 + 1, \"csi_volume_handle\", \"$1\", \"logical_volume\", \"(.+)\")) * on (csi_volume_handle) group_left (claim_namespace, name) max by (csi_volume_handle, claim_namespace, name) (kube_persistentvolume_info{csi_driver=\"local.csi.storage.deckhouse.io\", storageclass=~\"$storage_class\"} * on (persistentvolume) group_left (claim_namespace, name) max by (persistentvolume, claim_namespace, name) (kube_persistentvolume_claim_ref)))) / (sum by (node, volume_group) (max by (node, device) (rate(node_disk_reads_completed_total{node=~\"$node\", device=~\"dm-.*\"}[$__rate_interval]) + rate(node_disk_writes_completed_total{node=~\"$node\", device=~\"dm-.*\"}[$__rate_interval])) * on (node, device) group_left (volume_group) (max by (node, device, csi_volume_handle) (label_replace(node_disk_device_mapper_info{node=~\"$node\", name=~\".+-pvc--[0-9a-f-]+\"}, \"csi_volume_handle\", \"pvc-$1-$2-$3-$4-$5\", \"name\", \".+-pvc--([0-9a-f]+)--([0-9a-f]+)--([0-9a-f]+)--([0-9a-f]+)--([0-9a-f]+)\")) * on (node, csi_volume_handle) group_left (volume_group) max by (node, csi_volume_handle, volume_group) (label_replace(sds_node_configurator_lvm_logical_volume_size_bytes{node=~\"$node\", volume_group=~\"$volume_group\", logical_volume=~\"pvc-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\"} * 0 + 1, \"csi_volume_handle\", \"$1\", \"logical_volume\", \"(.+)\")) * on (csi_volume_handle) group_left (claim_namespace, name) max by (csi_volume_handle, claim_namespace, name) (kube_persistentvolume_info{csi_driver=\"local.csi.storage.deckhouse.io\", storageclass=~\"$storage_class\"} * on (persistentvolume) group_left (claim_namespace, name) max by (persistentvolume, claim_namespace, name) (kube_persistentvolume_claim_ref)))) > 0)",
+          "legendFormat": "{{node}} / {{volume_group}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 66
+      }
+    },
+    {
+      "type": "row",
+      "title": "CSI operations",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 74
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "CSI errors returned by the driver",
+      "description": "Calls the CSI driver of the module answered with an error, by method and gRPC code. The node is empty for the controller part. Kubernetes repeats a failed call, so a problem that stays keeps adding errors. Aborted on DeleteVolume and DeleteSnapshot is not a fault by itself: the driver answers so until sds-node-configurator has removed the logical volume. The variables do not apply.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum by (method, grpc_code, node) (increase(sds_local_volume_csi_operations_total{grpc_code!=\"OK\"}[$__rate_interval]))",
+          "legendFormat": "{{method}} {{grpc_code}} {{node}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "unit": "short",
+          "min": 0,
+          "noValue": "No errors recorded"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 75
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Volume operations failed on nodes",
+      "description": "Mounts, unmounts and other volume operations of the module that kubelet gave up on, by operation and node. Unlike the panel on the left, it also counts the calls that never reached the driver, for example because its pod is not running. The LocalStorageClass and Volume group variables do not apply.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum by (operation_name, node) (increase(storage_operation_duration_seconds_count{status!=\"success\", volume_plugin=\"kubernetes.io/csi:local.csi.storage.deckhouse.io\", node=~\"$node\"}[$__rate_interval]))",
+          "legendFormat": "{{operation_name}} {{node}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "unit": "short",
+          "min": 0,
+          "noValue": "No failures recorded"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 75
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "CSI operation duration, p95",
+      "description": "95th percentile of the time the CSI driver takes to answer a call, by method. Calls that only report the state of the driver are left out. The variables do not apply.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (method, le) (rate(sds_local_volume_csi_operation_duration_seconds_bucket{method!~\"Probe|GetPluginInfo|GetPluginCapabilities|ControllerGetCapabilities|NodeGetCapabilities|NodeGetInfo\"}[$__rate_interval])))",
+          "legendFormat": "{{method}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 75
+      }
+    },
+    {
+      "type": "row",
+      "title": "LVMLogicalVolumes owned by the module",
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 83
+      },
+      "collapsed": false
+    },
+    {
+      "type": "timeseries",
+      "title": "Volumes by phase and type",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 84
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "max by (phase, type) (sds_local_volume_lvm_logical_volume_count)",
+          "legendFormat": "{{phase}} / {{type}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "normal"
+            }
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Size by phase and type",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 84
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum by (phase, type) (sds_local_volume_lvm_logical_volume_allocated_bytes)",
+          "legendFormat": "{{phase}} / {{type}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "normal"
+            }
+          },
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "Thick is space held in the volume groups; Thin is virtual size and says nothing about thin pool consumption."
+    },
+    {
+      "type": "stat",
+      "title": "Total volume group space",
+      "description": "Space held in the volume groups by every LVMLogicalVolume in the cluster. Thick volumes only, for the same reason as the orphan figure above.",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 84
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$ds_prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum(sds_local_volume_lvm_logical_volume_allocated_bytes{type=\"Thick\"})",
+          "legendFormat": "allocated",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "none",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "type": "row",
+      "title": "Orphaned LVMLogicalVolumes",
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 92
       },
       "collapsed": false
     },
@@ -85,7 +2631,7 @@
         "h": 4,
         "w": 6,
         "x": 0,
-        "y": 1
+        "y": 93
       },
       "datasource": {
         "type": "prometheus",
@@ -105,8 +2651,12 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
               },
               {
                 "color": "orange",
@@ -138,7 +2688,7 @@
         "h": 4,
         "w": 6,
         "x": 6,
-        "y": 1
+        "y": 93
       },
       "datasource": {
         "type": "prometheus",
@@ -187,7 +2737,7 @@
         "h": 4,
         "w": 6,
         "x": 12,
-        "y": 1
+        "y": 93
       },
       "datasource": {
         "type": "prometheus",
@@ -207,8 +2757,12 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
               },
               {
                 "color": "yellow",
@@ -240,7 +2794,7 @@
         "h": 4,
         "w": 6,
         "x": 18,
-        "y": 1
+        "y": 93
       },
       "datasource": {
         "type": "prometheus",
@@ -260,8 +2814,12 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
               },
               {
                 "color": "red",
@@ -293,7 +2851,7 @@
         "h": 4,
         "w": 8,
         "x": 0,
-        "y": 5
+        "y": 97
       },
       "datasource": {
         "type": "prometheus",
@@ -301,9 +2859,11 @@
       },
       "targets": [
         {
-          "expr": "sum(sds_local_volume_orphaned_lvm_logical_volume_allocated_bytes{type=\"Thick\"})",
+          "expr": "sum(sds_local_volume_orphaned_lvm_logical_volume_allocated_bytes{type=\"Thick\"}) or max(sds_local_volume_orphaned_lvm_logical_volume_count{state=\"active\"}) * 0",
           "legendFormat": "thick",
-          "refId": "A"
+          "refId": "A",
+          "instant": true,
+          "range": false
         }
       ],
       "fieldConfig": {
@@ -313,8 +2873,12 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
               },
               {
                 "color": "orange",
@@ -327,7 +2891,7 @@
       },
       "options": {
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -346,7 +2910,7 @@
         "h": 4,
         "w": 8,
         "x": 8,
-        "y": 5
+        "y": 97
       },
       "datasource": {
         "type": "prometheus",
@@ -354,9 +2918,11 @@
       },
       "targets": [
         {
-          "expr": "sum(sds_local_volume_orphaned_lvm_logical_volume_allocated_bytes{type=\"Thin\"})",
+          "expr": "sum(sds_local_volume_orphaned_lvm_logical_volume_allocated_bytes{type=\"Thin\"}) or max(sds_local_volume_orphaned_lvm_logical_volume_count{state=\"active\"}) * 0",
           "legendFormat": "thin",
-          "refId": "A"
+          "refId": "A",
+          "instant": true,
+          "range": false
         }
       ],
       "fieldConfig": {
@@ -376,7 +2942,7 @@
       },
       "options": {
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -395,7 +2961,7 @@
         "h": 4,
         "w": 8,
         "x": 16,
-        "y": 5
+        "y": 97
       },
       "datasource": {
         "type": "prometheus",
@@ -415,8 +2981,12 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
               },
               {
                 "color": "orange",
@@ -447,7 +3017,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 9
+        "y": 101
       },
       "datasource": {
         "type": "prometheus",
@@ -498,7 +3068,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 9
+        "y": 101
       },
       "datasource": {
         "type": "prometheus",
@@ -550,7 +3120,7 @@
         "h": 9,
         "w": 24,
         "x": 0,
-        "y": 17
+        "y": 109
       },
       "datasource": {
         "type": "prometheus",
@@ -568,7 +3138,8 @@
         "defaults": {
           "custom": {
             "align": "auto"
-          }
+          },
+          "noValue": "None reported"
         },
         "overrides": [
           {
@@ -582,20 +3153,22 @@
                 "value": "bytes"
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "LVMLogicalVolume"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 360
+              }
+            ]
           }
         ]
       },
       "options": {
-        "footer": {
-          "countRows": false,
-          "fields": [
-            "Size"
-          ],
-          "reducer": [
-            "sum"
-          ],
-          "show": true
-        },
         "showHeader": true
       },
       "transformations": [
@@ -645,7 +3218,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 26
+        "y": 118
       },
       "panels": []
     },
@@ -656,7 +3229,7 @@
         "h": 9,
         "w": 8,
         "x": 0,
-        "y": 27
+        "y": 119
       },
       "datasource": {
         "type": "prometheus",
@@ -708,7 +3281,7 @@
         "h": 9,
         "w": 16,
         "x": 8,
-        "y": 27
+        "y": 119
       },
       "datasource": {
         "type": "prometheus",
@@ -726,7 +3299,8 @@
         "defaults": {
           "custom": {
             "align": "auto"
-          }
+          },
+          "noValue": "None reported"
         },
         "overrides": [
           {
@@ -795,162 +3369,12 @@
     },
     {
       "type": "row",
-      "title": "LVMLogicalVolumes owned by the module",
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 36
-      },
-      "collapsed": false
-    },
-    {
-      "type": "timeseries",
-      "title": "Volumes by phase and type",
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 0,
-        "y": 37
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "$ds_prometheus"
-      },
-      "targets": [
-        {
-          "expr": "max by (phase, type) (sds_local_volume_lvm_logical_volume_count)",
-          "legendFormat": "{{phase}} / {{type}}",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "fillOpacity": 10,
-            "lineWidth": 1,
-            "showPoints": "never",
-            "stacking": {
-              "mode": "normal"
-            }
-          },
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "displayMode": "table",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "Size by phase and type",
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 37
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "$ds_prometheus"
-      },
-      "targets": [
-        {
-          "expr": "sum by (phase, type) (sds_local_volume_lvm_logical_volume_allocated_bytes)",
-          "legendFormat": "{{phase}} / {{type}}",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "fillOpacity": 10,
-            "lineWidth": 1,
-            "showPoints": "never",
-            "stacking": {
-              "mode": "normal"
-            }
-          },
-          "unit": "bytes"
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "displayMode": "table",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "description": "Thick is space held in the volume groups; Thin is virtual size and says nothing about thin pool consumption."
-    },
-    {
-      "type": "stat",
-      "title": "Total volume group space",
-      "description": "Space held in the volume groups by every LVMLogicalVolume in the cluster. Thick volumes only, for the same reason as the orphan figure above.",
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 37
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "$ds_prometheus"
-      },
-      "targets": [
-        {
-          "expr": "sum(sds_local_volume_lvm_logical_volume_allocated_bytes{type=\"Thick\"})",
-          "legendFormat": "allocated",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "bytes"
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "none",
-        "graphMode": "area",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      }
-    },
-    {
-      "type": "row",
       "title": "Controller",
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 45
+        "y": 128
       },
       "collapsed": false
     },
@@ -961,7 +3385,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 46
+        "y": 129
       },
       "datasource": {
         "type": "prometheus",
@@ -1011,7 +3435,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 46
+        "y": 129
       },
       "datasource": {
         "type": "prometheus",
@@ -1062,7 +3486,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 46
+        "y": 129
       },
       "datasource": {
         "type": "prometheus",
@@ -1111,7 +3535,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 54
+        "y": 137
       },
       "datasource": {
         "type": "prometheus",
@@ -1152,661 +3576,6 @@
               "name": "LocalStorageClass",
               "phase": "Phase"
             }
-          }
-        }
-      ]
-    },
-    {
-      "type": "row",
-      "title": "Capacity by LocalStorageClass",
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 62
-      },
-      "collapsed": false
-    },
-    {
-      "type": "stat",
-      "title": "Thick: volume group size",
-      "description": "Total size of the volume groups of the selected LocalStorageClass. Empty for a Thin class.",
-      "gridPos": {
-        "h": 4,
-        "w": 8,
-        "x": 0,
-        "y": 63
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "$ds_prometheus"
-      },
-      "targets": [
-        {
-          "expr": "sum(sds_node_configurator_lvg_vg_size_bytes * on (lvg_name) group_left (storage_class) max by (storage_class, lvg_name) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool=\"\"}))",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "bytes"
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "none",
-        "graphMode": "area",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      }
-    },
-    {
-      "type": "stat",
-      "title": "Thick: free",
-      "description": "Free space left in the volume groups of the selected LocalStorageClass: what new Thick volumes of the class can still take. Empty for a Thin class.",
-      "gridPos": {
-        "h": 4,
-        "w": 8,
-        "x": 8,
-        "y": 63
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "$ds_prometheus"
-      },
-      "targets": [
-        {
-          "expr": "sum(sds_node_configurator_lvg_vg_free_bytes * on (lvg_name) group_left (storage_class) max by (storage_class, lvg_name) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool=\"\"}))",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "bytes"
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "none",
-        "graphMode": "area",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      }
-    },
-    {
-      "type": "stat",
-      "title": "Thick: used",
-      "description": "Share of the volume groups of the selected LocalStorageClass that is taken. It counts everything in the volume groups, not only the volumes of the class: thin pools and the volumes of other classes on the same volume groups as well. Empty for a Thin class.",
-      "gridPos": {
-        "h": 4,
-        "w": 8,
-        "x": 16,
-        "y": 63
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "$ds_prometheus"
-      },
-      "targets": [
-        {
-          "expr": "1 - sum(sds_node_configurator_lvg_vg_free_bytes * on (lvg_name) group_left (storage_class) max by (storage_class, lvg_name) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool=\"\"})) / sum(sds_node_configurator_lvg_vg_size_bytes * on (lvg_name) group_left (storage_class) max by (storage_class, lvg_name) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool=\"\"}))",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit",
-          "min": 0,
-          "max": 1,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 0.8
-              },
-              {
-                "color": "red",
-                "value": 0.9
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "value",
-        "graphMode": "area",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      }
-    },
-    {
-      "type": "stat",
-      "title": "Thin: pool size",
-      "description": "Total size of the thin pools of the selected LocalStorageClass. Empty for a Thick class.",
-      "gridPos": {
-        "h": 4,
-        "w": 4,
-        "x": 0,
-        "y": 67
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "$ds_prometheus"
-      },
-      "targets": [
-        {
-          "expr": "sum((sds_node_configurator_lvg_thin_pool_actual_size_bytes) * on (lvg_name, thin_pool) group_left (storage_class) max by (storage_class, lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool!=\"\"}))",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "bytes"
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "none",
-        "graphMode": "area",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      }
-    },
-    {
-      "type": "stat",
-      "title": "Thin: allocated to volumes",
-      "description": "Sum of the sizes of the volumes created in the thin pools of the selected LocalStorageClass: the virtual size they were requested with, not the data written into them. Empty for a Thick class.",
-      "gridPos": {
-        "h": 4,
-        "w": 4,
-        "x": 4,
-        "y": 67
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "$ds_prometheus"
-      },
-      "targets": [
-        {
-          "expr": "sum((sds_node_configurator_lvg_thin_pool_allocated_size_bytes) * on (lvg_name, thin_pool) group_left (storage_class) max by (storage_class, lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool!=\"\"}))",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "bytes"
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "none",
-        "graphMode": "area",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      }
-    },
-    {
-      "type": "stat",
-      "title": "Thin: allocation limit",
-      "description": "How much can be allocated to volumes in the thin pools of the selected LocalStorageClass: the pool size times the allocationLimit of each thin pool of the LVMVolumeGroup (150% by default). Empty for a Thick class.",
-      "gridPos": {
-        "h": 4,
-        "w": 4,
-        "x": 8,
-        "y": 67
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "$ds_prometheus"
-      },
-      "targets": [
-        {
-          "expr": "sum((sds_node_configurator_lvg_thin_pool_allocation_limit_bytes) * on (lvg_name, thin_pool) group_left (storage_class) max by (storage_class, lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool!=\"\"}))",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "bytes"
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "none",
-        "graphMode": "area",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      }
-    },
-    {
-      "type": "stat",
-      "title": "Thin: free by allocationLimit",
-      "description": "What new volumes of the selected LocalStorageClass can still be given: allocation limit minus allocated, per thin pool, a pool already past its limit counting as zero. This is the space the module provisions against, so overprovisioning is taken into account. It says nothing about the data the pool can still hold; see Thin: data used. Empty for a Thick class.",
-      "gridPos": {
-        "h": 4,
-        "w": 4,
-        "x": 12,
-        "y": 67
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "$ds_prometheus"
-      },
-      "targets": [
-        {
-          "expr": "sum((clamp_min(sds_node_configurator_lvg_thin_pool_allocation_limit_bytes - sds_node_configurator_lvg_thin_pool_allocated_size_bytes, 0)) * on (lvg_name, thin_pool) group_left (storage_class) max by (storage_class, lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool!=\"\"}))",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "bytes"
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "none",
-        "graphMode": "area",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      }
-    },
-    {
-      "type": "stat",
-      "title": "Thin: free on disk",
-      "description": "Space physically free in the thin pools of the selected LocalStorageClass: pool size minus the data written into it, per thin pool, summed. A block shared by a volume, its snapshots and the volumes restored from them is counted once, so unlike the space free by allocationLimit this figure does not count a snapshot at the full size of its source. It does not include the metadata of the pool. When it reaches zero, every volume in the pool stops. Empty for a Thick class.",
-      "gridPos": {
-        "h": 4,
-        "w": 4,
-        "x": 16,
-        "y": 67
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "$ds_prometheus"
-      },
-      "targets": [
-        {
-          "expr": "sum((clamp_min(sds_node_configurator_lvg_thin_pool_actual_size_bytes - sds_node_configurator_lvg_thin_pool_used_size_bytes, 0)) * on (lvg_name, thin_pool) group_left (storage_class) max by (storage_class, lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool!=\"\"}))",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "bytes"
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "none",
-        "graphMode": "area",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      }
-    },
-    {
-      "type": "stat",
-      "title": "Thin: data used",
-      "description": "Share of the thin pools of the selected LocalStorageClass filled with data. A thin pool that fills up stops every volume in it, whatever the allocation figures say. Empty for a Thick class.",
-      "gridPos": {
-        "h": 4,
-        "w": 4,
-        "x": 20,
-        "y": 67
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "$ds_prometheus"
-      },
-      "targets": [
-        {
-          "expr": "sum((sds_node_configurator_lvg_thin_pool_used_size_bytes) * on (lvg_name, thin_pool) group_left (storage_class) max by (storage_class, lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool!=\"\"})) / sum((sds_node_configurator_lvg_thin_pool_actual_size_bytes) * on (lvg_name, thin_pool) group_left (storage_class) max by (storage_class, lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool!=\"\"}))",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit",
-          "min": 0,
-          "max": 1,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 0.8
-              },
-              {
-                "color": "red",
-                "value": 0.9
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "value",
-        "graphMode": "area",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "Capacity of the class over time",
-      "description": "Thick series are the volume groups of the class, Thin series its thin pools; only one of the two sets has data for a given class.",
-      "gridPos": {
-        "h": 8,
-        "w": 16,
-        "x": 0,
-        "y": 71
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "$ds_prometheus"
-      },
-      "targets": [
-        {
-          "expr": "sum(sds_node_configurator_lvg_vg_size_bytes * on (lvg_name) group_left (storage_class) max by (storage_class, lvg_name) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool=\"\"}))",
-          "legendFormat": "Thick: volume group size",
-          "refId": "A"
-        },
-        {
-          "expr": "sum(sds_node_configurator_lvg_vg_free_bytes * on (lvg_name) group_left (storage_class) max by (storage_class, lvg_name) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool=\"\"}))",
-          "legendFormat": "Thick: free",
-          "refId": "B"
-        },
-        {
-          "expr": "sum((sds_node_configurator_lvg_thin_pool_actual_size_bytes) * on (lvg_name, thin_pool) group_left (storage_class) max by (storage_class, lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool!=\"\"}))",
-          "legendFormat": "Thin: pool size",
-          "refId": "C"
-        },
-        {
-          "expr": "sum((sds_node_configurator_lvg_thin_pool_allocation_limit_bytes) * on (lvg_name, thin_pool) group_left (storage_class) max by (storage_class, lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool!=\"\"}))",
-          "legendFormat": "Thin: allocation limit",
-          "refId": "D"
-        },
-        {
-          "expr": "sum((sds_node_configurator_lvg_thin_pool_allocated_size_bytes) * on (lvg_name, thin_pool) group_left (storage_class) max by (storage_class, lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool!=\"\"}))",
-          "legendFormat": "Thin: allocated to volumes",
-          "refId": "E"
-        },
-        {
-          "expr": "sum((sds_node_configurator_lvg_thin_pool_used_size_bytes) * on (lvg_name, thin_pool) group_left (storage_class) max by (storage_class, lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool!=\"\"}))",
-          "legendFormat": "Thin: data used",
-          "refId": "F"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "fillOpacity": 0,
-            "lineWidth": 1,
-            "showPoints": "never"
-          },
-          "unit": "bytes"
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "calcs": [
-            "lastNotNull",
-            "max"
-          ],
-          "displayMode": "table",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      }
-    },
-    {
-      "type": "stat",
-      "title": "LVMVolumeGroups without capacity data",
-      "description": "LVMVolumeGroups (thin pools for a Thin class) the selected LocalStorageClass uses that sds-node-configurator reports no capacity for: the LVMVolumeGroup does not exist, its volume group or thin pool has not been created yet, or the agent on its node is not running. The figures above leave them out.",
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 71
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "$ds_prometheus"
-      },
-      "targets": [
-        {
-          "expr": "((count(max by (storage_class, lvg_name) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool=\"\"}) unless on (lvg_name) sds_node_configurator_lvg_vg_size_bytes)) or vector(0)) + ((count(max by (storage_class, lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool!=\"\"}) unless on (lvg_name, thin_pool) sds_node_configurator_lvg_thin_pool_actual_size_bytes)) or vector(0))",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 1
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "value",
-        "graphMode": "area",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      }
-    },
-    {
-      "type": "table",
-      "title": "Volume groups and thin pools of the class",
-      "description": "One row per LVMVolumeGroup of the selected LocalStorageClass, and per thin pool for a Thin class. For a Thick class Size and Free are those of the volume group and Used is the difference. For a Thin class Size is the thin pool, Allocated the virtual size of its volumes, Allocation limit the pool size times allocationLimit, Free what is left under that limit, Free on disk the space physically free in the pool (empty for a Thick class), and Used the data written into the pool.",
-      "gridPos": {
-        "h": 9,
-        "w": 24,
-        "x": 0,
-        "y": 79
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "$ds_prometheus"
-      },
-      "targets": [
-        {
-          "expr": "max by (node, lvg_name, volume_group, thin_pool) (sds_node_configurator_lvg_vg_size_bytes * on (lvg_name) group_left (storage_class) max by (storage_class, lvg_name) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool=\"\"}) or (sds_node_configurator_lvg_thin_pool_actual_size_bytes) * on (lvg_name, thin_pool) group_left (storage_class) max by (storage_class, lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool!=\"\"}))",
-          "format": "table",
-          "instant": true,
-          "refId": "Size"
-        },
-        {
-          "expr": "max by (node, lvg_name, volume_group, thin_pool) ((sds_node_configurator_lvg_thin_pool_allocated_size_bytes) * on (lvg_name, thin_pool) group_left (storage_class) max by (storage_class, lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool!=\"\"}))",
-          "format": "table",
-          "instant": true,
-          "refId": "Allocated"
-        },
-        {
-          "expr": "max by (node, lvg_name, volume_group, thin_pool) ((sds_node_configurator_lvg_thin_pool_allocation_limit_bytes) * on (lvg_name, thin_pool) group_left (storage_class) max by (storage_class, lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool!=\"\"}))",
-          "format": "table",
-          "instant": true,
-          "refId": "Limit"
-        },
-        {
-          "expr": "max by (node, lvg_name, volume_group, thin_pool) (sds_node_configurator_lvg_vg_free_bytes * on (lvg_name) group_left (storage_class) max by (storage_class, lvg_name) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool=\"\"}) or (clamp_min(sds_node_configurator_lvg_thin_pool_allocation_limit_bytes - sds_node_configurator_lvg_thin_pool_allocated_size_bytes, 0)) * on (lvg_name, thin_pool) group_left (storage_class) max by (storage_class, lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool!=\"\"}))",
-          "format": "table",
-          "instant": true,
-          "refId": "Free"
-        },
-        {
-          "expr": "max by (node, lvg_name, volume_group, thin_pool) ((clamp_min(sds_node_configurator_lvg_thin_pool_actual_size_bytes - sds_node_configurator_lvg_thin_pool_used_size_bytes, 0)) * on (lvg_name, thin_pool) group_left (storage_class) max by (storage_class, lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool!=\"\"}))",
-          "format": "table",
-          "instant": true,
-          "refId": "FreeOnDisk"
-        },
-        {
-          "expr": "max by (node, lvg_name, volume_group, thin_pool) (((sds_node_configurator_lvg_vg_size_bytes * on (lvg_name) group_left (storage_class) max by (storage_class, lvg_name) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool=\"\"})) - (sds_node_configurator_lvg_vg_free_bytes * on (lvg_name) group_left (storage_class) max by (storage_class, lvg_name) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool=\"\"}))) or (sds_node_configurator_lvg_thin_pool_used_size_bytes) * on (lvg_name, thin_pool) group_left (storage_class) max by (storage_class, lvg_name, thin_pool) (sds_local_volume_local_storage_class_lvg_info{storage_class=\"$storage_class\", thin_pool!=\"\"}))",
-          "format": "table",
-          "instant": true,
-          "refId": "Used"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "align": "auto"
-          },
-          "unit": "bytes"
-        },
-        "overrides": []
-      },
-      "options": {
-        "footer": {
-          "countRows": false,
-          "fields": [
-            "Size",
-            "Allocated",
-            "Allocation limit",
-            "Free",
-            "Free on disk",
-            "Used"
-          ],
-          "reducer": [
-            "sum"
-          ],
-          "show": true
-        },
-        "showHeader": true
-      },
-      "transformations": [
-        {
-          "id": "merge",
-          "options": {}
-        },
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {
-              "Time": true
-            },
-            "indexByName": {
-              "node": 0,
-              "lvg_name": 1,
-              "volume_group": 2,
-              "thin_pool": 3,
-              "Value #Size": 4,
-              "Value #Allocated": 5,
-              "Value #Limit": 6,
-              "Value #Free": 7,
-              "Value #FreeOnDisk": 8,
-              "Value #Used": 9
-            },
-            "renameByName": {
-              "node": "Node",
-              "lvg_name": "LVMVolumeGroup",
-              "volume_group": "Volume group",
-              "thin_pool": "Thin pool",
-              "Value #Size": "Size",
-              "Value #Allocated": "Allocated",
-              "Value #Limit": "Allocation limit",
-              "Value #Free": "Free",
-              "Value #Used": "Used",
-              "Value #FreeOnDisk": "Free on disk"
-            }
-          }
-        },
-        {
-          "id": "sortBy",
-          "options": {
-            "fields": {},
-            "sort": [
-              {
-                "desc": false,
-                "field": "Node"
-              }
-            ]
           }
         }
       ]

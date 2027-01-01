@@ -243,13 +243,27 @@ Do one of the following:
 - Add the pool to `spec.thinPools` of the LVMVolumeGroup, with a size not less than the current one. The warning goes away on its own, and pending volumes are created on the next attempt.
 - Create a class on a pool from the spec, copy the data to its volumes with the tools of the application or the file system, and delete the old class. Restoring a snapshot does not move data to another pool. If you still need the snapshots, add their pool to `spec.thinPools` and use a class that selects it when restoring.
 
+## Where do I see the state of the module and its volumes?
+
+Open the "SDS Local Volume" Grafana dashboard. The "LocalStorageClass", "Node" and "Volume group" variables at the top narrow it down; everything is selected by default. A panel that ignores a variable says so in its description. The rows go from the general state to the details:
+
+- "Health": the LocalStorageClasses and LVMVolumeGroups that are not `Ready`, the LVMLogicalVolumes in a phase other than `Created`, the `Pending` PersistentVolumeClaims, and how full the thin pools (data and metadata) and the volume groups are. The lines at 85% and 95% are the thresholds of the sds-node-configurator alerts.
+- "Capacity by LocalStorageClass": the space left for new volumes and the fullest PersistentVolumeClaims, see [How do I see how much space a LocalStorageClass has left?](#how-do-i-see-how-much-space-a-localstorageclass-has-left).
+- "Performance": IOPS, throughput and average latency of the busiest and the slowest volumes, and the same per node and volume group. The row is empty when node-exporter does not report the names of logical volumes, as on Deckhouse Kubernetes Platform 1.76 and earlier: without them the disk metrics cannot be matched to PersistentVolumes.
+- "CSI operations": the errors the CSI driver returned, the volume operations that failed on the nodes, and how long the CSI calls take. `Aborted` on `DeleteVolume` and `DeleteSnapshot` is not a fault by itself: the driver answers so until sds-node-configurator has removed the logical volume.
+
+The rows below describe the LVMLogicalVolumes, the volumes left without a PersistentVolume, the snapshots being deleted, and the module's controller.
+
+The dashboard is installed with the module when the `prometheus` module is enabled.
+
 ## How do I see how much space a LocalStorageClass has left?
 
 Open the "SDS Local Volume" Grafana dashboard, pick the class in the "LocalStorageClass" variable at the top, and read the "Capacity by LocalStorageClass" row:
 
 - For a `Thick` class: the size of its volume groups, their free space, and the share used. The share counts everything in the volume groups, thin pools and volumes of other classes on the same LVMVolumeGroups included.
 - For a `Thin` class: the size of its thin pools, the size allocated to volumes, the allocation limit, the space free by `allocationLimit`, the space physically free in the pools, and the share of the pools filled with data. The space free by `allocationLimit` is the pool size multiplied by `allocationLimit` of the thin pool in the LVMVolumeGroup (150% by default), less the requested sizes of the volumes already in the pool, counted per thin pool. It is what new volumes of the class can still be given — the same figure the module checks when it creates a volume — so overprovisioning is taken into account. It says nothing about the data the pool can still hold: watch the share filled with data, because a thin pool that fills up stops every volume in it.
-- The table at the bottom of the row shows the same figures per node and LVMVolumeGroup.
+- The "Volume groups and thin pools of the class" table shows the same figures per node and LVMVolumeGroup, and the shares of the data and the metadata used in each thin pool.
+- "Filesystem usage by LocalStorageClass" and "Fullest PersistentVolumeClaims" show how full the filesystems on the mounted volumes are. Block volumes are not included.
 - "LVMVolumeGroups without capacity data" counts the LVMVolumeGroups of the class (thin pools for a `Thin` class) that sds-node-configurator reports no capacity for: the LVMVolumeGroup does not exist, its volume group or thin pool has not been created yet, or the agent on its node is not running. The totals leave them out.
 
 The capacity comes from the sds-node-configurator metrics `sds_node_configurator_lvg_vg_size_bytes`, `sds_node_configurator_lvg_vg_free_bytes` and `sds_node_configurator_lvg_thin_pool_*_bytes`, which are labeled by LVMVolumeGroup. The module ties them to classes with the `sds_local_volume_local_storage_class_lvg_info` metric: `1` for every LVMVolumeGroup a class provisions on, with the labels `storage_class`, `lvg_name` and `thin_pool` (empty for a `Thick` class). `labelSelector` entries are resolved the same way as for the StorageClass, and the series follow changes to the class and to the labels of the LVMVolumeGroups; a deleted class stops being exported.
@@ -289,7 +303,7 @@ sum(
 
 Keep in mind:
 
-- `usedSize` is calculated from the data percentage of the pool that LVM reports, so it is approximate. It does not include the metadata of the pool: a pool whose metadata is full stops as well, so check `metadata_percent` of the pool with `lvs` on the node when the data is far from full and the volumes still fail.
+- `usedSize` is calculated from the data percentage of the pool that LVM reports, so it is approximate. It does not include the metadata of the pool: a pool whose metadata is full stops as well, so check "Thin pools: metadata used" in the "Health" row of the dashboard when the data is far from full and the volumes still fail.
 - Deleting a PVC, a VolumeSnapshot or a restored volume does not return the space at once: a block is freed when no logical volume uses it, and the figures follow the next LVMVolumeGroup status update. See [What happens to snapshots and restored volumes when one of them is deleted?](#what-happens-to-snapshots-and-restored-volumes-when-one-of-them-is-deleted).
 - Deleting files inside a volume returns their blocks to the pool only at the next trim, by default within 24 hours. Until then the pool counts the blocks as written and `usedSize` stays high. See [When does the space of deleted files return to the thin pool?](#when-does-the-space-of-deleted-files-return-to-the-thin-pool).
 - Deleting a snapshot frees only the blocks that no other snapshot, restored volume or the source volume still uses.
