@@ -6,9 +6,10 @@ require (
 	github.com/deckhouse/sds-common-lib v0.32.3
 	github.com/deckhouse/sds-local-volume/api v0.0.0-20260817195343-682df4d51ffd
 	github.com/deckhouse/sds-local-volume/lib/go/common v0.0.0-20260817195343-682df4d51ffd
-	github.com/deckhouse/sds-node-configurator/api v0.6.0
+	github.com/deckhouse/sds-node-configurator/api v0.9.0
 	github.com/container-storage-interface/spec v1.14.0
 	github.com/deckhouse/deckhouse/pkg/kube-rbac-auth v0.3.0
+	github.com/deckhouse/deckhouse/pkg/metrics-storage v0.4.0
 	github.com/go-logr/logr v1.4.4
 	github.com/golang/protobuf v1.5.4
 	github.com/google/uuid v1.6.0
@@ -32,7 +33,6 @@ require (
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
 	github.com/deckhouse/deckhouse/pkg/log v0.3.0 // indirect
-	github.com/deckhouse/deckhouse/pkg/metrics-storage v0.4.0 // indirect
 	github.com/emicklei/go-restful/v3 v3.13.0 // indirect
 	github.com/evanphx/json-patch/v5 v5.9.11 // indirect
 	github.com/fxamacker/cbor/v2 v2.9.3 // indirect

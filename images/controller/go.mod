@@ -7,7 +7,7 @@ require (
 	github.com/deckhouse/sds-local-volume/api v0.0.0-20260817195343-682df4d51ffd
 	github.com/deckhouse/sds-local-volume/images/webhooks v0.0.0-00010101000000-000000000000
 	github.com/deckhouse/sds-local-volume/lib/go/common v0.0.0-20260817195343-682df4d51ffd
-	github.com/deckhouse/sds-node-configurator/api v0.6.0
+	github.com/deckhouse/sds-node-configurator/api v0.9.0
 	github.com/deckhouse/deckhouse/pkg/metrics-storage v0.4.0
 	github.com/onsi/ginkgo/v2 v2.40.5
 	github.com/onsi/gomega v1.47.6
